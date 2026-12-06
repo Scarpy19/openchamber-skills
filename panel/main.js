@@ -841,8 +841,6 @@ ${Ur}`;var Nr="oc-sdk-ui-style",Pe=e=>{for(;e.firstChild;)e.removeChild(e.firstC
 }
 .sk-footer {
   margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--sk-border);
   color: var(--sk-muted);
   font-size: 11px;
   line-height: 1.6;
