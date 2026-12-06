@@ -1717,6 +1717,294 @@ var BulkUndo = class {
   }
 };
 
+// src/core/profiles.ts
+import fs3 from "node:fs/promises";
+import path3 from "node:path";
+var SkillProfiles = class {
+  file;
+  store = null;
+  constructor(dataDir) {
+    this.file = dataDir && path3.isAbsolute(dataDir) ? path3.join(dataDir, "profiles.json") : null;
+  }
+  async load() {
+    if (this.store) return this.store;
+    let parsed = {};
+    if (this.file) {
+      try {
+        parsed = JSON.parse(await fs3.readFile(this.file, "utf8"));
+      } catch {
+        parsed = {};
+      }
+    }
+    const store = {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [project, entries] of Object.entries(parsed)) {
+        if (!entries || typeof entries !== "object") continue;
+        const clean = {};
+        for (const [key, value] of Object.entries(entries)) if (typeof value === "boolean") clean[key] = value;
+        store[project] = clean;
+      }
+    }
+    this.store = store;
+    return store;
+  }
+  async save() {
+    if (!this.file || !this.store) return;
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    await fs3.writeFile(tmp, JSON.stringify(this.store), { mode: 384 });
+    await fs3.rename(tmp, this.file);
+  }
+  /** Records the current state of `keys` (or of every key already remembered when omitted). */
+  async remember(scan, keys) {
+    if (!scan.projectDirectory) return;
+    const store = await this.load();
+    const profile = store[scan.projectDirectory] ?? {};
+    let changed = false;
+    for (const key of keys ?? Object.keys(profile)) {
+      const skill = scan.skills.find((item) => item.key === key);
+      if (!skill || skill.state !== "enabled" && skill.state !== "disabled") continue;
+      const enabled = skill.state === "enabled";
+      if (profile[key] !== enabled) {
+        profile[key] = enabled;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    store[scan.projectDirectory] = profile;
+    await this.save();
+  }
+  /** Brings the files back to the remembered state; returns the fresh scan when anything moved. */
+  async apply(config) {
+    if (!config.projectDirectory) return null;
+    const profile = (await this.load())[config.projectDirectory];
+    if (!profile || Object.keys(profile).length === 0) return null;
+    const scan = await scanSkills(config);
+    if (scan.roots.some((root) => root.error)) return null;
+    const enable = [];
+    const disable = [];
+    for (const skill of scan.skills) {
+      const wanted = profile[skill.key];
+      if (wanted === void 0 || skill.conflicts.some((conflict) => conflict.kind === "both")) continue;
+      if (wanted && skill.disabledPaths.length > 0) enable.push(skill.key);
+      else if (!wanted && skill.activePaths.length > 0) disable.push(skill.key);
+    }
+    if (enable.length + disable.length === 0) return null;
+    return batchSetEnabled(config, enable.slice(0, 100), disable.slice(0, 100));
+  }
+};
+
+// node_modules/@openchamber/sdk/dist/scrollbar-style.js
+var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
+var GUEST_SCROLLBAR_CSS = `
+:root {
+  /* Quiet at rest like the app's own thumbs; hover gives a clear grab target. */
+  --oc-scrollbar-thumb: color-mix(in srgb, var(--oc-muted, currentColor) 18%, transparent);
+  --oc-scrollbar-thumb-hover: color-mix(in srgb, var(--oc-muted, currentColor) 36%, transparent);
+  scrollbar-gutter: stable;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+:hover, [${GUEST_SCROLLING_ATTRIBUTE}] {
+  scrollbar-color: var(--oc-scrollbar-thumb) transparent;
+}
+/* Chromium's standard scrollbar properties otherwise override its pseudo-elements. */
+@supports selector(::-webkit-scrollbar) {
+  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 999px;
+    min-width: 24px;
+    min-height: 24px;
+  }
+  :hover::-webkit-scrollbar-thumb, [${GUEST_SCROLLING_ATTRIBUTE}]::-webkit-scrollbar-thumb { background: var(--oc-scrollbar-thumb); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--oc-scrollbar-thumb-hover); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+}
+@media (forced-colors: active) {
+  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-color: auto; }
+  ::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover { background: CanvasText; }
+}
+`;
+function installGuestScrollbarActivity(doc) {
+  const root = doc.documentElement;
+  if (root.hasAttribute("data-oc-scrollbar-activity"))
+    return;
+  root.setAttribute("data-oc-scrollbar-activity", "");
+  const timers = /* @__PURE__ */ new WeakMap();
+  doc.addEventListener("scroll", (event) => {
+    const target = event.target === doc ? root : event.target;
+    if (!(target instanceof Element))
+      return;
+    if (!target.hasAttribute("data-oc-scrolling"))
+      target.setAttribute("data-oc-scrolling", "");
+    const pending = timers.get(target);
+    if (pending !== void 0)
+      clearTimeout(pending);
+    timers.set(target, setTimeout(() => {
+      timers.delete(target);
+      target.removeAttribute("data-oc-scrolling");
+    }, 1e3));
+  }, { capture: true, passive: true });
+}
+var GUEST_SCROLLBAR_SCRIPT = `(${installGuestScrollbarActivity.toString()})(document);`;
+
+// node_modules/@openchamber/sdk/dist/manifest.js
+var GUEST_PROVIDER_LOGO_BYTES_MAX = 1024 * 1024;
+var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
+var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
+
+// node_modules/@openchamber/sdk/dist/session-events.js
+var GUEST_SESSION_EVENT_TYPES = [
+  "turn-finished",
+  "turn-failed",
+  "permission-asked",
+  "question-asked",
+  "turn-started",
+  "session-created",
+  "session-archived",
+  "session-deleted"
+];
+var SESSION_EVENTS_PATH = "/session-events";
+var SESSION_EVENTS_WIRE_VERSION = 1;
+var SESSION_EVENTS_IDLE_MS = 10 * 6e4;
+var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
+var isGuestSessionEventType = (value) => EVENT_TYPES.has(value);
+var readSessionEventRequest = (body) => {
+  let wire;
+  try {
+    const parsed = JSON.parse(body);
+    if (Object(parsed) !== parsed || parsed === null)
+      return null;
+    wire = parsed;
+  } catch {
+    return null;
+  }
+  const { v, requestId, event, content } = wire;
+  if (v !== SESSION_EVENTS_WIRE_VERSION)
+    return null;
+  if (String(requestId) !== requestId || requestId.length === 0)
+    return null;
+  if (Object(event) !== event || event === void 0)
+    return null;
+  const { id, type, at, session, project, linked, permission, question } = event;
+  if (String(id) !== id || id.length === 0)
+    return null;
+  if (String(type) !== type || !isGuestSessionEventType(type))
+    return null;
+  if (!Number.isFinite(at))
+    return null;
+  if (Object(session) !== session || session === void 0)
+    return null;
+  const sessionId = session.id;
+  if (String(sessionId) !== sessionId || sessionId.length === 0)
+    return null;
+  const parentId = session.parentId;
+  if (parentId !== null && (String(parentId) !== parentId || parentId.length === 0))
+    return null;
+  if (Object(project) !== project || project === void 0)
+    return null;
+  const directory = project.directory;
+  if (directory !== null && (String(directory) !== directory || directory.length === 0))
+    return null;
+  if (!Array.isArray(linked))
+    return null;
+  const request = {
+    v: SESSION_EVENTS_WIRE_VERSION,
+    requestId,
+    event: { id, type, at: Number(at), session: { id: sessionId, parentId }, project: { directory }, linked }
+  };
+  if (permission !== void 0) {
+    if (Object(permission) !== permission)
+      return null;
+    const permissionRequestId = permission.requestId;
+    if (String(permissionRequestId) !== permissionRequestId || permissionRequestId.length === 0)
+      return null;
+    request.event.permission = { requestId: permissionRequestId };
+  }
+  if (question !== void 0) {
+    if (Object(question) !== question)
+      return null;
+    const { kind, id: questionId } = question;
+    if (kind !== "form" && kind !== "page")
+      return null;
+    if (String(questionId) !== questionId || questionId.length === 0)
+      return null;
+    request.event.question = { kind, id: questionId };
+  }
+  if (content !== void 0) {
+    if (Object(content) !== content || content.type !== type)
+      return null;
+    request.content = content;
+  }
+  return request;
+};
+
+// node_modules/@openchamber/sdk/dist/service-host.js
+var SERVICE_SCHEDULE_IDLE_MS = 10 * 6e4;
+var MENTIONS_IDLE_MS = 10 * 6e4;
+
+// node_modules/@openchamber/sdk/dist/contract.js
+var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
+var GUEST_GENERATE_LATE_KEEP_MS = 60 * 6e4;
+var HOST_REQUEST_ERROR_CODES = [
+  "HOST_UNAVAILABLE",
+  "HOST_TIMEOUT",
+  "HOST_REJECTED",
+  "DISCONNECTED",
+  "DISABLED",
+  "BAD_PATH",
+  "NO_INTEGRATION",
+  "NO_SERVICE",
+  "SERVICE_FAILED",
+  "REQUEST_FAILED",
+  "RESPONSE_TOO_LARGE",
+  "NO_SESSION",
+  "SESSION_BUSY",
+  "NOT_GRANTED",
+  "NO_DIRECTORY",
+  "NOT_FOUND",
+  "FILE_TOO_LARGE",
+  "DENIED",
+  "NO_MODEL",
+  "MODEL_FAILED",
+  "UNSUPPORTED"
+];
+var SERVICE_STATUS_VALUES = ["stopped", "starting", "ready", "failed"];
+var hostRequestErrorCodeSet = new Set(HOST_REQUEST_ERROR_CODES);
+var serviceStatusSet = new Set(SERVICE_STATUS_VALUES);
+var fileStatKindSet = new Set(GUEST_FILE_STAT_KINDS);
+
+// node_modules/@openchamber/sdk/dist/service-providers.js
+var BROWSER_CONTROL_ACTIONS = [
+  "browser.open",
+  "browser.snapshot",
+  "browser.click",
+  "browser.type",
+  "browser.select",
+  "browser.scroll",
+  "browser.back",
+  "browser.forward",
+  "browser.inspect",
+  "browser.capture",
+  "browser.resize",
+  "browser.close"
+];
+var BROWSER_PROVIDER_IDLE_MS = 10 * 6e4;
+var CONTROL_ACTIONS = new Set(BROWSER_CONTROL_ACTIONS);
+var SOURCE_CONTROL_PROVIDER_IDLE_MS = 10 * 6e4;
+var NOTIFICATIONS_PROVIDER_IDLE_MS = 10 * 6e4;
+var TRACKER_PROVIDER_IDLE_MS = 10 * 6e4;
+var QUOTA_PROVIDER_IDLE_MS = 10 * 6e4;
+
+// node_modules/@openchamber/sdk/dist/service-surface.js
+var SURFACE_CONTROLLERS = ["none", "agent", "user"];
+var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
+
 // src/service/main.ts
 var port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 var token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? "";
@@ -1726,6 +2014,24 @@ if (!port || !token) {
 }
 var HOME = os.homedir();
 var undo = new BulkUndo();
+var profiles = new SkillProfiles(process.env.OPENCHAMBER_SERVICE_DATA_DIR);
+var REAPPLY_EVENTS = /* @__PURE__ */ new Set(["session-created", "turn-started", "turn-finished"]);
+var remember = async (result, keys) => {
+  try {
+    await profiles.remember(result, keys);
+  } catch (error) {
+    console.error("skills service: could not save profile:", error instanceof Error ? error.message : error);
+  }
+  return result;
+};
+var reapply = async (config) => {
+  try {
+    return await profiles.apply(config);
+  } catch (error) {
+    console.error("skills service: could not reapply profile:", error instanceof Error ? error.message : error);
+    return null;
+  }
+};
 var execFileAsync = promisify(execFile);
 var openFolder = async (target) => {
   const command = process.platform === "win32" ? "explorer" : process.platform === "darwin" ? "open" : "xdg-open";
@@ -1827,7 +2133,24 @@ var handle = async (req, res) => {
   }
   if (url.pathname === "/skills" && req.method === "GET") {
     const config = scanFor(url.searchParams.get("directory"));
-    json(res, 200, await exclusive(() => scanSkills(config)));
+    json(res, 200, await exclusive(async () => await reapply(config) ?? scanSkills(config)));
+    return;
+  }
+  if (url.pathname === SESSION_EVENTS_PATH && req.method === "POST") {
+    const event = readSessionEventRequest(JSON.stringify(await readBody(req)));
+    if (!event) {
+      json(res, 400, { ok: false, error: "Unrecognized session event." });
+      return;
+    }
+    if (REAPPLY_EVENTS.has(event.event.type)) {
+      let config = null;
+      try {
+        config = scanFor(event.event.project.directory);
+      } catch {
+      }
+      if (config) await exclusive(() => reapply(config));
+    }
+    json(res, 200, { ok: true });
     return;
   }
   if (url.pathname === "/skills/toggle" && req.method === "POST") {
@@ -1835,9 +2158,10 @@ var handle = async (req, res) => {
     const id = stringField(body, "id", 256);
     const enabled = booleanField(body, "enabled");
     const config = scanFor(body.directory);
-    json(res, 200, await exclusive(() => {
+    json(res, 200, await exclusive(async () => {
       undo.clear();
-      return setSkillEnabled(config, id, enabled);
+      const result = await setSkillEnabled(config, id, enabled);
+      return remember(result, [findSkill(result.skills, id).key]);
     }));
     return;
   }
@@ -1852,7 +2176,7 @@ var handle = async (req, res) => {
       const affected = before.skills.filter((skill) => !sourceId || skill.sourceId === sourceId);
       verifyPreview(body.expectedPaths, affected.flatMap((skill) => enabled ? skill.disabledPaths : skill.activePaths));
       const captured = await undo.capture(before);
-      const result = await bulkSetEnabled(config, enabled, sourceId);
+      const result = await remember(await bulkSetEnabled(config, enabled, sourceId), affected.map((skill) => skill.key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));
     return;
@@ -1871,6 +2195,7 @@ var handle = async (req, res) => {
       ]);
       const captured = await undo.capture(before);
       const result = await batchSetEnabled(config, enable, disable);
+      await remember(result, [...enable, ...disable].map((id) => findSkill(before.skills, id).key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));
     return;
@@ -1880,7 +2205,7 @@ var handle = async (req, res) => {
     const config = scanFor(body.directory);
     json(res, 200, await exclusive(async () => {
       await undo.undo(config.projectDirectory ?? null);
-      return scanSkills(config);
+      return remember(await scanSkills(config));
     }));
     return;
   }
@@ -1890,9 +2215,10 @@ var handle = async (req, res) => {
     const keep = body.keep === "enabled" || body.keep === "disabled" ? body.keep : null;
     if (!keep) throw new SkillsError("invalid-request", 400, "keep must be enabled or disabled.");
     const config = scanFor(body.directory);
-    json(res, 200, await exclusive(() => {
+    json(res, 200, await exclusive(async () => {
       undo.clear();
-      return resolveBoth(config, entryPath, keep);
+      const result = await resolveBoth(config, entryPath, keep);
+      return remember(result, result.skills.filter((skill) => [...skill.activePaths, ...skill.disabledPaths].some((file) => entryPath.startsWith(file) || file.startsWith(entryPath))).map((skill) => skill.key));
     }));
     return;
   }

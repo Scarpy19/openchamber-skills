@@ -1,26 +1,12 @@
 # Skills Manager for OpenChamber
 
-Skills Manager enables or disables OpenCode file skills by renaming their entry files. It never rewrites skill bodies, never creates skills, and never deletes user files.
-
-This fork is **English-only**. The former Chinese translation subsystem, its cache, its model capability, and its UI have been removed. No API keys or hosted model calls are involved.
+Enable or disable OpenCode and Claude-compatible file skills from an OpenChamber panel. Disabling renames the entry file (`SKILL.md` → `SKILL.md.disabled`, `<id>.md` → `<id>.md.disabled`); enabling renames it back. Skill bodies are never rewritten and nothing is deleted.
 
 [Install in OpenChamber](openchamber://extensions/install?url=https%3A%2F%2Fgithub.com%2FScarpy19%2Fopenchamber-skills)
 
-## Credits and license
+## Credits
 
-Based on [openchamber-skills](https://github.com/chenyuhao0628/openchamber-skills) by [@chenyuhao0628](https://github.com/chenyuhao0628), the original author. This fork is a modified English-only version with expanded skill-source coverage and cross-platform fixes. The original MIT license and copyright notice are retained in [`LICENSE`](LICENSE).
-
-## Highlights
-
-- Toggle `SKILL.md` <-> `SKILL.md.disabled` and flat `<id>.md` <-> `<id>.md.disabled`.
-- Detect global and project skills, show their scope, source, and directory path, and toggle them independently.
-- Detect entry conflicts, duplicate IDs within a source, unreadable files, empty entries, malformed frontmatter, manual-only entries, and missing descriptions.
-- Search by name, description, warning, scope, or ID; press `/` to focus the search field and `Esc` to clear a pending action.
-- Filter by state (All, Enabled, Disabled, Needs attention) and source (All, Global, Project). Sort by default order, estimated tokens, name, or attention level.
-- Use **List actions** to copy the qualified IDs of the current view or invert the visible enabled/disabled skills. Ambiguous entries are skipped.
-- Preview the files affected by bulk actions and undo the last bulk action while the service is running, provided those files have not changed.
-- Review a live summary of visible skills, disabled skills, conflicts, warnings, estimated tokens, the detected source directories, and the last scan time.
-- Runs as a loopback-only local service with Bearer-token checks. The service runs with the user's full permissions; the manifest declares no external network integration, executables, or sockets.
+Based on [openchamber-skills](https://github.com/chenyuhao0628/openchamber-skills) by [@chenyuhao0628](https://github.com/chenyuhao0628), the original author. This fork is English-only, with more skill sources, per-project memory and cross-platform fixes. The original MIT license and copyright notice are kept in [`LICENSE`](LICENSE).
 
 ## Install
 
@@ -30,136 +16,63 @@ In OpenChamber, open **Settings → Extensions → Add extension → URL** and p
 https://github.com/Scarpy19/openchamber-skills
 ```
 
-Requires OpenChamber **2.7.0 or newer** (the extension uses SDK 2.7.2 for its native UI controls). No `model` capability is requested.
+Requires OpenChamber **2.7.0+**. Approve the local service when asked: it renames skill files with your user's permissions and receives session start/turn events (without content). No model, account or network access is requested.
 
-The extension uses a local service and asks for your approval. The service runs with your user account's filesystem permissions so it can read and rename skill files. It does not request a model, account, or external network integration.
+If the original extension is installed, remove it first (both use the `skills-manager` ID).
 
-This fork keeps the original extension's `skills-manager` panel ID. If the original is already installed, remove it before installing this fork; OpenChamber requires extension IDs to be unique. Enable any disabled skills before removing either extension.
+> Enable all skills before uninstalling. Removing the extension does not restore disabled files.
 
-For local development, run `npm ci && npm run build`, then choose **Add extension → Folder** and select this directory. Allow the local service when prompted. Development requires Node.js **22.6.0 or newer**.
+## Features
 
-> Enable all skills before disabling or uninstalling the extension. Disabling the extension stops the service; it does not restore skill files.
+- Global and project skills, each with its scope, source and path.
+- Search (`/` to focus), filter by state or source, sort by tokens, name or attention.
+- Enable or disable all, or disable a whole source, with a file preview and undo of the last bulk action.
+- Conflict and diagnostics check with suggested fixes.
+- Estimated skills visible to the model and token cost per request.
 
-## How toggling works
+## Per-project memory
 
-- Disable: `SKILL.md` becomes `SKILL.md.disabled`; a flat `<id>.md` becomes `<id>.md.disabled`.
-- Enable: rename the file back.
+Changes made with a project open are saved per project (`profiles.json` in the service's data folder). Only the skills you changed are stored. They are reapplied when the panel loads and on `session-created`, `turn-started` and `turn-finished`, so:
 
-The service scans the locations listed in [Scope](#scope), including the project directory supplied by the active OpenChamber panel. A disabled entry is not discoverable from that file. If another enabled copy of the same skill exists, OpenCode may still discover that copy. Skill bodies already loaded in the current session are not withdrawn; start a new session for a clean state.
+- Skills restored by an external tool, such as Claude's account sync in `~/.claude/skills/synced/` (marked **Claude sync**), are disabled again.
+- A global skill can be on in one project and off in another. Files are shared, so concurrent sessions in different projects follow the project that last started a turn.
+- Without an open project nothing is saved or reapplied.
 
-### Qualified IDs
+## Scanned locations
 
-The same skill ID can exist globally and in a project. Each entry therefore has a stable qualified ID:
-
-| Qualified ID | Meaning |
+| Path | Scope |
 | --- | --- |
-| `opencode-global:alpha` | `~/.config/opencode/skills/alpha` |
-| `claude-global:alpha` | `~/.claude/skills/alpha` |
-| `agents-global:alpha` | `~/.agents/skills/alpha` |
-| `opencode-project:alpha` | `<project>/.opencode/skills/alpha` |
-| `claude-project:alpha` | `<project>/.claude/skills/alpha` |
-| `agents-project:alpha` | `<project>/.agents/skills/alpha` |
+| `~/.config/opencode/skills` (or `$XDG_CONFIG_HOME/opencode/skills`) | Global |
+| `~/.claude/skills`, `~/.agents/skills` | Global |
+| `<project>/.opencode/skills`, `.claude/skills`, `.agents/skills` | Project, plus ancestors up to the Git root |
+| Local `skills` paths in `opencode.json` / `opencode.jsonc` | Global or project |
 
-The panel shows the short ID plus a **Global** or **Project** badge, and the source label on each row. Copy actions use qualified IDs so global and project copies never become ambiguous. The service also accepts a bare ID when only one source has that ID; otherwise it reports an ambiguity error.
+Built-in skills, remote catalogs and MCP tools are not managed. Each entry has a qualified ID (`<source>:<id>`, e.g. `claude-global:pdf`) so global and project copies never clash.
 
-## Panel guide
-
-### Summary and toolbar
-
-The header shows how many skills the model can see, the total, and the approximate token cost per step. The secondary line reports disabled skills, project skills when a project is open, conflicts, warnings, directory errors, and the last scan time.
-
-The **Detected skill sources** section lists every scanned directory with its scope, availability, and full path. It is collapsed by default; an unreadable directory is also reported in the conflict check.
-
-Use the toolbar to:
-
-- Search the current list.
-- Filter by state or source.
-- Sort by default order, tokens (high to low), name (A–Z), or needs-attention first.
-- Open **List actions** to:
-  - **Copy visible IDs** to the clipboard as qualified IDs, one per line.
-  - **Invert visible skills**, with an in-place confirmation showing how many entries will be enabled and disabled.
-
-### Conflicts
+## Conflicts
 
 | Condition | Behavior |
 | --- | --- |
-| `SKILL.md` and `SKILL.md.disabled` in the same directory | Blocking; choose **Keep enabled** or **Keep disabled**. The other file is backed up as `.conflict-<time>-<random>`. |
-| Several entries share one ID within one source | Warning; the panel shows an entry for display and toggling affects all matching entries in that source. |
-| Same ID in different sources | Shown separately with a warning. The panel identifies the highest-precedence scanned entry when possible; disabling one does not disable the others. |
-| Unclosed frontmatter or empty entry | Warning; the entry switch still works, but OpenCode may skip the skill. |
-| No `description` or `disable: true` in frontmatter | Warning; the model will not select the skill automatically. |
-| Entry cannot be read | Warning; the entry switch remains available. |
-| Any scanned skill directory cannot be read | Blocking; all write operations are stopped. |
-
-Conflict resolution never deletes user files. Both choices preserve a backup of the unused entry.
-
-## Scope
-
-| Path | Managed? |
-| --- | --- |
-| `~/.config/opencode/skills` | Yes, global OpenCode |
-| `$XDG_CONFIG_HOME/opencode/skills` | Yes, global OpenCode, when the environment variable is an absolute path |
-| `~/.claude/skills` | Yes, global Claude-compatible |
-| `~/.agents/skills` | Yes, global agent-compatible |
-| `<project>/.opencode/skills` | Yes, including ancestors through the detected Git root |
-| `<project>/.claude/skills` | Yes, including ancestors through the detected Git root |
-| `<project>/.agents/skills` | Yes, including ancestors through the detected Git root |
-| Local `skills` paths in standard `opencode.json` / `opencode.jsonc` files | Yes, for the scanned global and project/ancestor configuration files |
-| Built-in skills, remote catalogs, MCP tools | No |
-
-The built-in `opencode` and `report` skills are not file entries and cannot be disabled by renaming.
-
-## Windows and Linux compatibility
-
-- All filesystem paths are composed with `node:path`; there are no hard-coded `/` separators in runtime path construction.
-- Project directories come from the host panel context and are validated as absolute paths before use.
-- The service honors `XDG_CONFIG_HOME` when it is present in its environment; OpenChamber may not forward it to services, in which case the user profile's `.config` directory is used.
-- Windows `EPERM`/`EBUSY` locked-file errors are reported with an actionable message, and failed renames are rolled back.
-- Frontmatter reading tolerates UTF-8 byte-order marks, CRLF line endings, quoted `#` characters, and unquoted comments.
-- Tests avoid POSIX-only assumptions: permission-mode assertions run only on non-Windows platforms, and the test glob is quoted for cross-shell use.
-- The service binds only to `127.0.0.1` and requires both a host-assigned port and Bearer token on every platform.
+| `SKILL.md` and `SKILL.md.disabled` side by side | Blocking; choose **Keep enabled** or **Keep disabled**. The other file is backed up as `.conflict-*`. |
+| Unreadable skill directory | Blocking; writes are stopped. |
+| Duplicate IDs, empty or malformed entries, missing description, manual-only skills | Warning with a suggested fix. |
 
 ## Limitations
 
-- There is no background watcher. Rescan after skills change or reopen the panel.
-- Duplicate precedence applies only to scanned sources. Built-in skills, other configuration sources, remote catalogs, OpenCode version differences and agent permissions can change the effective result.
-- Ancestor discovery stops at the nearest `.git` file or directory. If no Git root is detected, only the current project directory is scanned. Local paths from standard global and scanned project config files are included; remote catalogs and other config locations are not.
-- Windows has not yet been verified on a Windows machine; the code and automated tests are designed to be portable.
-- Skill bodies already loaded in the current session remain available until a new session starts.
-- There is no cross-process file lock. The service serializes its own reads and writes, but another editor can still race with it; the next scan reports the resulting conflict.
-- Undo applies only to the most recent bulk or invert action in this service process; a later modification or service restart clears it. Undo checks content, metadata and destination paths but cannot prevent a concurrent external process from racing with a rename.
-- The service runs with the current user's permissions and only listens on the loopback port assigned by the host.
-- The extension does not manage translations. No translation cache or model request is created.
-
-## Privacy and data
-
-- Only skill entry filenames are changed. Frontmatter is read to display names and descriptions; skill bodies are not returned or logged.
-- A disabled skill is represented by its `.disabled` file; conflict backups use `.conflict-*`. Nothing is deleted automatically.
-- Tests and the preview use temporary directories or synthetic data; no real skill content is embedded.
+- No file watcher: rescan after editing skills outside the panel.
+- Skills already loaded in a session stay available until a new session starts.
+- Undo covers only the last bulk action and is lost when the service restarts.
+- Not yet verified on Windows (paths and tests are written to be portable).
 
 ## Development
+
+Requires Node.js **22.6+** built with TypeScript type-stripping support (Node 24 recommended).
 
 ```sh
 npm ci
 npm run typecheck
-npm test
-npm run build
-npm run preview
+npm test        # builds first
+npm run preview # panel with synthetic data on 127.0.0.1
 ```
 
-`npm test` builds the bundles first. `npm run preview` serves the built panel with synthetic data on `127.0.0.1`; it never reads real skills.
-
-The extension follows the [OpenChamber SDK documentation](https://docs.openchamber.dev/sdk/), including the [Host API](https://docs.openchamber.dev/sdk/host/). See `GUEST_SERVICES.md` in the installed SDK for the service process contract.
-
-| Path | Responsibility |
-| --- | --- |
-| `src/core/skills.ts` | Scanning, frontmatter, conflicts, rename transactions, bulk toggles |
-| `src/core/sources.ts` | Global/project source resolution, `XDG_CONFIG_HOME`, project-directory validation |
-| `src/service/main.ts` | Loopback HTTP service, Bearer checks, routing, serialized writes |
-| `src/panel/main.ts` | Panel UI, source detection display, filters, sorting, list actions, conflict prompts |
-| `src/shared/filter.ts` | Search, state/source filters, sorting, invert planning |
-| `src/shared/types.ts` | Shared panel/service data contract |
-| `src/panel/style.css` | Panel-specific styles |
-| `ui/native.css` | Host base styles inlined at build time |
-| `scripts/preview.*` | Synthetic preview harness |
-| `tests/` | Core, filter, and service tests |
+For a local install, run `npm run build` and choose **Add extension → Folder**. See the [OpenChamber SDK docs](https://docs.openchamber.dev/sdk/).

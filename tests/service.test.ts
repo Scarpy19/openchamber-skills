@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,7 @@ test('skills service enforces auth and checks entry conflicts', async (t) => {
   const dataDir = path.join(fixture, 'extension-data');
   const opencode = path.join(fixture, '.config/opencode/skills');
   await mkdir(opencode, { recursive: true });
+  await mkdir(dataDir, { recursive: true });
 
   const alpha = path.join(opencode, 'alpha/SKILL.md');
   await mkdir(path.dirname(alpha), { recursive: true });
@@ -262,6 +263,34 @@ test('skills service enforces auth and checks entry conflicts', async (t) => {
       assert.equal(notCreated.status, 404);
     }
     assert.equal((await call('/sources/open', 'POST', {})).status, 400);
+  });
+
+  await t.test('session events reapply remembered choices after an external restore', async () => {
+    const projectDir = path.join(fixture, 'project');
+    await mkdir(projectDir, { recursive: true });
+    const toggle = (enabled: boolean, directory?: string) =>
+      call('/skills/toggle', 'POST', { id: 'opencode-global:beta', enabled, ...(directory ? { directory } : {}) });
+    const event = (type: string, directory: string | null) => ({
+      v: 1,
+      requestId: `req-${type}`,
+      event: { id: `evt-${type}`, type, at: Date.now(), session: { id: 'ses_x', parentId: null }, project: { directory }, linked: [] },
+    });
+    assert.equal((await call('/session-events', 'POST', { nope: true })).status, 400);
+
+    // Without a project nothing is remembered.
+    assert.equal((await toggle(false)).status, 200);
+    await rename(`${beta}.disabled`, beta);
+    assert.deepEqual((await call('/session-events', 'POST', event('turn-started', null))).data, { ok: true });
+    assert.equal(await exists(beta), true);
+
+    // In a project the choice is reapplied after an external restore (e.g. an account sync).
+    assert.equal((await toggle(false, projectDir)).status, 200);
+    await rename(`${beta}.disabled`, beta);
+    assert.deepEqual((await call('/session-events', 'POST', event('session-archived', projectDir))).data, { ok: true });
+    assert.equal(await exists(beta), true);
+    assert.deepEqual((await call('/session-events', 'POST', event('turn-started', projectDir))).data, { ok: true });
+    assert.equal(await exists(`${beta}.disabled`), true);
+    assert.equal((await toggle(true, projectDir)).status, 200);
   });
 
   await t.test('an unreadable root blocks writes', async () => {

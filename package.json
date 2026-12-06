@@ -20,6 +20,9 @@
         "entry": "service/main.js",
         "runtime": "host",
         "permissions": {}
+      },
+      "sessionEvents": {
+        "events": ["session-created", "turn-started", "turn-finished"]
       }
     }
   },

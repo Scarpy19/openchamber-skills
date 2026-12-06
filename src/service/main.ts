@@ -13,6 +13,8 @@ import {
 } from '../core/skills.ts';
 import { normalizeProjectDirectory, type ScanConfig } from '../core/sources.ts';
 import { BulkUndo } from '../core/undo.ts';
+import { SkillProfiles } from '../core/profiles.ts';
+import { readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk';
 
 const port = Number(process.env.OPENCHAMBER_SERVICE_PORT);
 const token = process.env.OPENCHAMBER_SERVICE_TOKEN ?? '';
@@ -23,6 +25,27 @@ if (!port || !token) {
 
 const HOME = os.homedir();
 const undo = new BulkUndo();
+const profiles = new SkillProfiles(process.env.OPENCHAMBER_SERVICE_DATA_DIR);
+const REAPPLY_EVENTS = new Set(['session-created', 'turn-started', 'turn-finished']);
+
+/** Persisting the profile must never fail the user's change itself. */
+const remember = async <T extends Parameters<SkillProfiles['remember']>[0]>(result: T, keys?: Iterable<string>): Promise<T> => {
+  try {
+    await profiles.remember(result, keys);
+  } catch (error) {
+    console.error('skills service: could not save profile:', error instanceof Error ? error.message : error);
+  }
+  return result;
+};
+
+const reapply = async (config: ScanConfig) => {
+  try {
+    return await profiles.apply(config);
+  } catch (error) {
+    console.error('skills service: could not reapply profile:', error instanceof Error ? error.message : error);
+    return null;
+  }
+};
 const execFileAsync = promisify(execFile);
 
 const openFolder = async (target: string): Promise<void> => {
@@ -137,7 +160,25 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
   if (url.pathname === '/skills' && req.method === 'GET') {
     const config = scanFor(url.searchParams.get('directory'));
-    json(res, 200, await exclusive(() => scanSkills(config)));
+    json(res, 200, await exclusive(async () => (await reapply(config)) ?? scanSkills(config)));
+    return;
+  }
+  if (url.pathname === SESSION_EVENTS_PATH && req.method === 'POST') {
+    const event = readSessionEventRequest(JSON.stringify(await readBody(req)));
+    if (!event) {
+      json(res, 400, { ok: false, error: 'Unrecognized session event.' });
+      return;
+    }
+    if (REAPPLY_EVENTS.has(event.event.type)) {
+      let config: ScanConfig | null = null;
+      try {
+        config = scanFor(event.event.project.directory);
+      } catch {
+        // Unknown or invalid directory: nothing to reapply.
+      }
+      if (config) await exclusive(() => reapply(config));
+    }
+    json(res, 200, { ok: true });
     return;
   }
   if (url.pathname === '/skills/toggle' && req.method === 'POST') {
@@ -145,9 +186,10 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
     const id = stringField(body, 'id', 256);
     const enabled = booleanField(body, 'enabled');
     const config = scanFor(body.directory);
-    json(res, 200, await exclusive(() => {
+    json(res, 200, await exclusive(async () => {
       undo.clear();
-      return setSkillEnabled(config, id, enabled);
+      const result = await setSkillEnabled(config, id, enabled);
+      return remember(result, [findSkill(result.skills, id).key]);
     }));
     return;
   }
@@ -162,7 +204,7 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
       const affected = before.skills.filter((skill) => !sourceId || skill.sourceId === sourceId);
       verifyPreview(body.expectedPaths, affected.flatMap((skill) => enabled ? skill.disabledPaths : skill.activePaths));
       const captured = await undo.capture(before);
-      const result = await bulkSetEnabled(config, enabled, sourceId);
+      const result = await remember(await bulkSetEnabled(config, enabled, sourceId), affected.map((skill) => skill.key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));
     return;
@@ -181,6 +223,7 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
       ]);
       const captured = await undo.capture(before);
       const result = await batchSetEnabled(config, enable, disable);
+      await remember(result, [...enable, ...disable].map((id) => findSkill(before.skills, id).key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));
     return;
@@ -190,7 +233,7 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
     const config = scanFor(body.directory);
     json(res, 200, await exclusive(async () => {
       await undo.undo(config.projectDirectory ?? null);
-      return scanSkills(config);
+      return remember(await scanSkills(config));
     }));
     return;
   }
@@ -200,9 +243,12 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
     const keep = body.keep === 'enabled' || body.keep === 'disabled' ? body.keep : null;
     if (!keep) throw new SkillsError('invalid-request', 400, 'keep must be enabled or disabled.');
     const config = scanFor(body.directory);
-    json(res, 200, await exclusive(() => {
+    json(res, 200, await exclusive(async () => {
       undo.clear();
-      return resolveBoth(config, entryPath, keep);
+      const result = await resolveBoth(config, entryPath, keep);
+      return remember(result, result.skills
+        .filter((skill) => [...skill.activePaths, ...skill.disabledPaths].some((file) => entryPath.startsWith(file) || file.startsWith(entryPath)))
+        .map((skill) => skill.key));
     }));
     return;
   }
