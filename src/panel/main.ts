@@ -418,20 +418,6 @@ const visibleSkills = (): SkillView[] => {
   return filterAndSortSkills(snapshot.skills, { query: queryRaw, stateFilter, sourceFilter, sortMode });
 };
 
-const toneForState = (skill: SkillView): Tone => {
-  if (skill.state === 'conflict') return 'error';
-  if (skill.state === 'mixed') return 'warning';
-  if (skill.state === 'disabled') return 'info';
-  return skill.advertised ? 'success' : 'warning';
-};
-
-const stateText = (skill: SkillView): string => {
-  if (skill.state === 'conflict') return "Conflict";
-  if (skill.state === 'mixed') return "Mixed";
-  if (skill.state === 'disabled') return "Disabled";
-  return "Enabled";
-};
-
 const badge = (text: string, tone: Tone | 'neutral' = 'neutral'): HTMLSpanElement => {
   const node = el('span', 'sk-badge', text);
   node.dataset.tone = tone;
@@ -770,8 +756,7 @@ const skillAction = (skill: SkillView): HTMLElement => {
     void toggleSkill(skill, !checked);
   });
 
-  if (checked) note.textContent = blocked ? "Directory cannot be read" : skill.advertised ? "Eligible for advertisement (estimate)" : "Not advertised (estimate)";
-  else note.textContent = blocked ? "Directory cannot be read" : "Entry disabled";
+  note.textContent = blocked ? "Directory cannot be read" : checked ? "Enabled" : "Disabled";
   top.append(control);
   holder.append(note, top);
   return holder;
@@ -785,7 +770,6 @@ const renderSkill = (skill: SkillView): HTMLElement => {
   const head = el('div', 'sk-skill-head');
   head.append(
     el('strong', 'sk-name', skill.name),
-    badge(stateText(skill), toneForState(skill)),
     badge(skill.scope === 'project' ? 'Project' : 'Global', skill.scope === 'project' ? 'info' : 'neutral'),
   );
   if ([...skill.activePaths, ...skill.disabledPaths].some((file) => /[\\/]\.claude[\\/]skills[\\/]synced[\\/]/.test(file))) {

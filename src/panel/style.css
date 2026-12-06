@@ -313,30 +313,20 @@
 }
 .sk-preview-list li { margin: 6px 0; }
 
-/* Intrinsic layout: search takes a full row when narrow, shares the row when wide;
-   selects grow evenly and wrap one by one instead of jumping between fixed breakpoints. */
+/* Search on its own row; the three selects share the row below in equal columns. */
 .sk-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
   gap: 6px;
   margin: 0 0 6px;
 }
-.sk-search-slot {
-  flex: 999 1 220px;
-  min-width: 0;
-}
 .sk-toolbar-selects {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 6px;
 }
 .sk-filter-slot,
 .sk-source-slot,
 .sk-sort-slot {
-  flex: 1 1 110px;
   min-width: 0;
 }
 .sk-filter-slot .oc-sdk-select,
