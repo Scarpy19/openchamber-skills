@@ -772,6 +772,7 @@ const renderSkill = (skill: SkillView): HTMLElement => {
     el('strong', 'sk-name', skill.name),
     badge(skill.scope === 'project' ? 'Project' : 'Global', skill.scope === 'project' ? 'info' : 'neutral'),
   );
+  if (skill.state === 'enabled' && !skill.advertised) head.append(badge('Not advertised', 'warning'));
   if ([...skill.activePaths, ...skill.disabledPaths].some((file) => /[\\/]\.claude[\\/]skills[\\/]synced[\\/]/.test(file))) {
     const synced = badge('Claude sync', 'warning');
     synced.title = 'Claude restores this skill when it syncs your account. Skills Manager reapplies your choice when the panel opens or a session starts or ends a turn.';
