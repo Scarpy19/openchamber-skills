@@ -283,7 +283,6 @@ familyChips.setAttribute('role', 'group');
 familyChips.setAttribute('aria-label', 'Show skills from');
 toolbar.append(searchSlot, toolbarSelects, familyChips);
 const listRoot = el('div', 'sk-list');
-listRoot.setAttribute('role', 'list');
 const footer = el('footer', 'sk-footer');
 footer.append(el('p', '', "Disabling renames SKILL.md to SKILL.md.disabled. Choices are saved per project and reapplied when sessions start. Enable all before uninstalling."));
 body.append(noticeRoot, conflictRoot, sourcesRoot, toolbar, listRoot, footer);
@@ -303,6 +302,7 @@ let stateFilter: SkillStateFilter = 'all';
 let sourceFilter: SkillSourceFilter = 'all';
 let sortMode: SkillSortMode = 'default';
 const hiddenFamilies = new Set<SkillFamily>();
+const collapsedFamilies = new Set<SkillFamily>();
 let projectDirectory: string | null = null;
 let filtersKey: string | null = null;
 const expandedSkills = new Set<string>();
@@ -446,7 +446,7 @@ const filtersKeyFor = (directory: string | null): string => `filters:${directory
 
 const saveFilters = (): void => {
   if (!filtersKey) return;
-  const value = { stateFilter, sourceFilter, sortMode, hiddenFamilies: [...hiddenFamilies] };
+  const value = { stateFilter, sourceFilter, sortMode, hiddenFamilies: [...hiddenFamilies], collapsedFamilies: [...collapsedFamilies] };
   void host.storage.set(filtersKey, value).catch(() => undefined);
 };
 
@@ -472,6 +472,8 @@ const loadFilters = async (directory: string | null): Promise<void> => {
   sortMode = saved.sortMode === 'tokens' || saved.sortMode === 'name' || saved.sortMode === 'state' ? saved.sortMode : 'default';
   hiddenFamilies.clear();
   if (Array.isArray(saved.hiddenFamilies)) for (const family of saved.hiddenFamilies) if (isSkillFamily(family)) hiddenFamilies.add(family);
+  collapsedFamilies.clear();
+  if (Array.isArray(saved.collapsedFamilies)) for (const family of saved.collapsedFamilies) if (isSkillFamily(family)) collapsedFamilies.add(family);
   syncFilterControls();
   render();
 };
@@ -964,8 +966,44 @@ const renderList = (): void => {
     listRoot.append(empty);
     return;
   }
+  const groups = new Map<SkillFamily, SkillView[]>();
   for (const skill of skills) {
-    listRoot.append(renderSkill(skill));
+    const family = skillFamily(skill);
+    const group = groups.get(family);
+    if (group) group.push(skill);
+    else groups.set(family, [skill]);
+  }
+  if (groups.size < 2) {
+    const list = el('div', 'sk-group-list');
+    list.setAttribute('role', 'list');
+    for (const skill of skills) list.append(renderSkill(skill));
+    listRoot.append(list);
+    return;
+  }
+  for (const family of SKILL_FAMILIES) {
+    const members = groups.get(family);
+    if (!members) continue;
+    const group = el('details', 'sk-group');
+    group.open = !collapsedFamilies.has(family);
+    const head = el('summary', 'sk-group-head');
+    const enabled = members.filter((skill) => skill.state === 'enabled').length;
+    const tokens = members.reduce((sum, skill) => sum + skill.estimatedTokens, 0);
+    head.append(
+      el('span', 'sk-group-title', SKILL_FAMILY_LABELS[family]),
+      el('span', 'sk-group-meta', `${enabled}/${members.length} on · ~${tokens.toLocaleString('en')} tok`),
+    );
+    group.addEventListener('toggle', () => {
+      // Setting `open` on creation also queues a toggle event; save only real changes.
+      if (group.open === !collapsedFamilies.has(family)) return;
+      if (group.open) collapsedFamilies.delete(family);
+      else collapsedFamilies.add(family);
+      saveFilters();
+    });
+    const list = el('div', 'sk-group-list');
+    list.setAttribute('role', 'list');
+    for (const skill of members) list.append(renderSkill(skill));
+    group.append(head, list);
+    listRoot.append(group);
   }
 };
 

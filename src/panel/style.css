@@ -381,6 +381,48 @@
 .sk-list {
   display: block;
 }
+.sk-group + .sk-group {
+  margin-top: 6px;
+}
+.sk-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--sk-border);
+  cursor: pointer;
+  font-size: 12px;
+  list-style: none;
+}
+.sk-group-head::-webkit-details-marker {
+  display: none;
+}
+.sk-group-head::before {
+  content: '';
+  align-self: center;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--sk-muted);
+  border-bottom: 1.5px solid var(--sk-muted);
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.sk-group[open] > .sk-group-head::before {
+  transform: rotate(45deg);
+}
+.sk-group-head:focus-visible {
+  outline: 2px solid var(--sk-primary);
+  outline-offset: 1px;
+}
+.sk-group-title {
+  font-weight: 600;
+}
+.sk-group-meta {
+  margin-left: auto;
+  color: var(--sk-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
 .sk-skill {
   display: grid;
   grid-template-columns: 1fr;
