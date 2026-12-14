@@ -70,12 +70,12 @@ export class SkillProfiles {
     await this.save();
   }
 
-  /** Brings the files back to the remembered state; returns the fresh scan when anything moved. */
-  async apply(config: ScanConfig): Promise<SkillsResponse | null> {
+  /** Brings the files back to the remembered state; returns the fresh scan when anything moved. `scanned` must be current. */
+  async apply(config: ScanConfig, scanned?: SkillsResponse): Promise<SkillsResponse | null> {
     if (!config.projectDirectory) return null;
     const profile = (await this.load())[config.projectDirectory];
     if (!profile || Object.keys(profile).length === 0) return null;
-    const scan = await scanSkills(config);
+    const scan = scanned ?? await scanSkills(config);
     if (scan.roots.some((root) => root.error)) return null;
     const enable: string[] = [];
     const disable: string[] = [];
@@ -86,6 +86,6 @@ export class SkillProfiles {
       else if (!wanted && skill.activePaths.length > 0) disable.push(skill.key);
     }
     if (enable.length + disable.length === 0) return null;
-    return batchSetEnabled(config, enable.slice(0, 100), disable.slice(0, 100));
+    return batchSetEnabled(config, enable.slice(0, 100), disable.slice(0, 100), scan);
   }
 }

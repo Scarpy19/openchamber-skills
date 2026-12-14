@@ -12,6 +12,7 @@ import {
   setSkillEnabled,
 } from '../core/skills.ts';
 import { normalizeProjectDirectory, type ScanConfig } from '../core/sources.ts';
+import type { SkillsResponse } from '../shared/types.ts';
 import { BulkUndo } from '../core/undo.ts';
 import { SkillProfiles } from '../core/profiles.ts';
 import { readSessionEventRequest, SESSION_EVENTS_PATH } from '@openchamber/sdk';
@@ -38,9 +39,9 @@ const remember = async <T extends Parameters<SkillProfiles['remember']>[0]>(resu
   return result;
 };
 
-const reapply = async (config: ScanConfig) => {
+const reapply = async (config: ScanConfig, scanned?: SkillsResponse) => {
   try {
-    return await profiles.apply(config);
+    return await profiles.apply(config, scanned);
   } catch (error) {
     console.error('skills service: could not reapply profile:', error instanceof Error ? error.message : error);
     return null;
@@ -160,7 +161,10 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
   if (url.pathname === '/skills' && req.method === 'GET') {
     const config = scanFor(url.searchParams.get('directory'));
-    json(res, 200, await exclusive(async () => (await reapply(config)) ?? scanSkills(config)));
+    json(res, 200, await exclusive(async () => {
+      const scan = await scanSkills(config);
+      return (await reapply(config, scan)) ?? scan;
+    }));
     return;
   }
   if (url.pathname === SESSION_EVENTS_PATH && req.method === 'POST') {
@@ -204,7 +208,7 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
       const affected = before.skills.filter((skill) => !sourceId || skill.sourceId === sourceId);
       verifyPreview(body.expectedPaths, affected.flatMap((skill) => enabled ? skill.disabledPaths : skill.activePaths));
       const captured = await undo.capture(before);
-      const result = await remember(await bulkSetEnabled(config, enabled, sourceId), affected.map((skill) => skill.key));
+      const result = await remember(await bulkSetEnabled(config, enabled, sourceId, before), affected.map((skill) => skill.key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));
     return;
@@ -222,7 +226,7 @@ const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Prom
         ...disable.flatMap((id) => findSkill(before.skills, id).activePaths),
       ]);
       const captured = await undo.capture(before);
-      const result = await batchSetEnabled(config, enable, disable);
+      const result = await batchSetEnabled(config, enable, disable, before);
       await remember(result, [...enable, ...disable].map((id) => findSkill(before.skills, id).key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));

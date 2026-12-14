@@ -329,6 +329,18 @@ const sortModeOptions = () => [
   { id: 'state', label: "Needs attention first" },
 ];
 
+/** The SDK select labels its trigger by a visible label we don't render; name it directly. */
+const labelSelect = (slot: HTMLElement, label: string): void => {
+  const trigger = slot.querySelector<HTMLButtonElement>('.oc-sdk-trigger');
+  trigger?.setAttribute('aria-label', label);
+  trigger?.removeAttribute('aria-labelledby');
+};
+
+const changedKeys = (raw: unknown): string[] | null => {
+  const changed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).changed : undefined;
+  return Array.isArray(changed) ? changed.filter((item): item is string => typeof item === 'string') : null;
+};
+
 const searchField = mountSearchField(searchSlot, {
   value: '',
   placeholder: "Search skills… (press /)",
@@ -354,11 +366,7 @@ const stateSelect = mountSelect(filterSlot, {
     render();
   },
 });
-const stateSelectTrigger = filterSlot.querySelector<HTMLButtonElement>('.oc-sdk-trigger');
-if (stateSelectTrigger) {
-  stateSelectTrigger.setAttribute('aria-label', "Filter by status");
-  stateSelectTrigger.removeAttribute('aria-labelledby');
-}
+labelSelect(filterSlot, "Filter by status");
 
 const sourceSelect = mountSelect(sourceSlot, {
   value: 'all',
@@ -370,11 +378,7 @@ const sourceSelect = mountSelect(sourceSlot, {
     render();
   },
 });
-const sourceSelectTrigger = sourceSlot.querySelector<HTMLButtonElement>('.oc-sdk-trigger');
-if (sourceSelectTrigger) {
-  sourceSelectTrigger.setAttribute('aria-label', 'Filter by skill source');
-  sourceSelectTrigger.removeAttribute('aria-labelledby');
-}
+labelSelect(sourceSlot, 'Filter by skill source');
 
 const sortSelect = mountSelect(sortSlot, {
   value: 'default',
@@ -386,11 +390,7 @@ const sortSelect = mountSelect(sortSlot, {
     render();
   },
 });
-const sortSelectTrigger = sortSlot.querySelector<HTMLButtonElement>('.oc-sdk-trigger');
-if (sortSelectTrigger) {
-  sortSelectTrigger.setAttribute('aria-label', "Sort order");
-  sortSelectTrigger.removeAttribute('aria-labelledby');
-}
+labelSelect(sortSlot, "Sort order");
 
 document.addEventListener('keydown', (event) => {
   if (event.defaultPrevented) return;
@@ -1063,6 +1063,14 @@ const loadSkills = async (showLoading = false, silent = false): Promise<void> =>
   }
 };
 
+/** Shows a failed write and rescans quietly, since files may have changed partway. */
+const failAction = (error: unknown): void => {
+  notice = { text: describeError(error), tone: 'error' };
+  busy = null;
+  render();
+  void loadSkills(false, true);
+};
+
 const toggleSkill = async (skill: SkillView, enabled: boolean): Promise<void> => {
   if (busy) return;
   busy = `toggle:${skill.id}`;
@@ -1077,10 +1085,7 @@ const toggleSkill = async (skill: SkillView, enabled: boolean): Promise<void> =>
     };
     void host.toast({ kind: 'success', message: enabled ? `Enabled ${skill.name}` : `Disabled ${skill.name}` }).catch(() => undefined);
   } catch (error) {
-    notice = { text: describeError(error), tone: 'error' };
-    busy = null;
-    render();
-    void loadSkills(false, true);
+    failAction(error);
     return;
   }
   busy = null;
@@ -1110,10 +1115,7 @@ const resolveConflict = async (conflict: ConflictView, keep: 'enabled' | 'disabl
     };
     void host.toast({ kind: 'success', message: "Entry conflict resolved" }).catch(() => undefined);
   } catch (error) {
-    notice = { text: describeError(error), tone: 'error' };
-    busy = null;
-    render();
-    void loadSkills(false, true);
+    failAction(error);
     return;
   }
   busy = null;
@@ -1140,9 +1142,7 @@ const applyBulk = async (): Promise<void> => {
   try {
     const expectedPaths = data?.skills.flatMap((skill) => enabled ? skill.disabledPaths : skill.activePaths) ?? [];
     const raw = await skillsRequest('POST', '/skills/bulk', { enabled, expectedPaths });
-    const changed = raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).changed)
-      ? ((raw as Record<string, unknown>).changed as unknown[]).filter((item): item is string => typeof item === 'string')
-      : [];
+    const changed = changedKeys(raw) ?? [];
     data = parseResponse(raw);
     notice = {
       text: enabled ? `Skills enabled: ${changed.length}.` : `Skills disabled: ${changed.length}.`,
@@ -1153,10 +1153,7 @@ const applyBulk = async (): Promise<void> => {
     };
     void host.toast({ kind: 'success', message: enabled ? `Skills enabled: ${changed.length}.` : `Skills disabled: ${changed.length}.` }).catch(() => undefined);
   } catch (error) {
-    notice = { text: describeError(error), tone: 'error' };
-    busy = null;
-    render();
-    void loadSkills(false, true);
+    failAction(error);
     return;
   }
   busy = null;
@@ -1189,9 +1186,7 @@ const applySourceDisable = async (): Promise<void> => {
     const expectedPaths = affected.flatMap((skill) => skill.activePaths);
     const raw = await skillsRequest('POST', '/skills/bulk', { enabled: false, sourceId, expectedPaths });
     data = parseResponse(raw);
-    const changed = raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).changed)
-      ? ((raw as Record<string, unknown>).changed as unknown[]).filter((item): item is string => typeof item === 'string')
-      : affected.map((skill) => skill.key);
+    const changed = changedKeys(raw) ?? affected.map((skill) => skill.key);
     notice = {
       text: `Skills disabled in ${data.roots.find((root) => root.sourceId === sourceId)?.label ?? sourceId}: ${changed.length}.`,
       tone: 'success',
@@ -1200,10 +1195,7 @@ const applySourceDisable = async (): Promise<void> => {
         : {}),
     };
   } catch (error) {
-    notice = { text: describeError(error), tone: 'error' };
-    busy = null;
-    render();
-    void loadSkills(false, true);
+    failAction(error);
     return;
   }
   busy = null;

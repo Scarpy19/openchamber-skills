@@ -6,7 +6,6 @@ import {
   isAttentionSkill,
   matchesSkillQuery,
   matchesSkillStateFilter,
-  planInvertSkills,
   skillFamily,
 } from '../src/shared/filter.ts';
 
@@ -102,17 +101,6 @@ test('source filter separates global and project skills', () => {
     filterAndSortSkills(skills, { ...options, sourceFilter: 'project' }).map((skill) => skill.key),
     ['opencode-project:alpha'],
   );
-});
-
-test('planInvertSkills flips simple states and skips ambiguous entries', () => {
-  const skills: SkillView[] = [
-    makeSkill({ id: 'on', name: 'On', state: 'enabled', key: 'opencode-global:on' }),
-    makeSkill({ id: 'off', name: 'Off', state: 'disabled', advertised: false, key: 'opencode-project:off', scope: 'project' }),
-    makeSkill({ id: 'mixed', name: 'Mixed', state: 'mixed', advertised: false }),
-    makeSkill({ id: 'bad', name: 'Bad', state: 'conflict', advertised: false }),
-  ];
-  assert.deepEqual(planInvertSkills(skills), { enable: ['opencode-project:off'], disable: ['opencode-global:on'] });
-  assert.deepEqual(planInvertSkills([]), { enable: [], disable: [] });
 });
 
 test('state sort puts conflicts first and disabled skills last', () => {

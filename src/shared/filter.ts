@@ -21,7 +21,7 @@ export const isSkillFamily = (value: unknown): value is SkillFamily =>
 const SYNCED_PATH = /[\\/]\.claude[\\/]skills[\\/]synced[\\/]/;
 
 export const isClaudeSynced = (skill: SkillView): boolean =>
-  [...skill.activePaths, ...skill.disabledPaths].some((file) => SYNCED_PATH.test(file));
+  skill.activePaths.some((file) => SYNCED_PATH.test(file)) || skill.disabledPaths.some((file) => SYNCED_PATH.test(file));
 
 /** Groups a skill by where it comes from, ignoring global/project scope. */
 export const skillFamily = (skill: SkillView): SkillFamily => {
@@ -30,11 +30,6 @@ export const skillFamily = (skill: SkillView): SkillFamily => {
   if (skill.sourceId.startsWith('claude-')) return 'claude';
   if (skill.sourceId.startsWith('agents-')) return 'agents';
   return 'config';
-};
-
-export type SkillTogglePlan = {
-  enable: string[];
-  disable: string[];
 };
 
 const compareNames = (a: SkillView, b: SkillView): number =>
@@ -80,12 +75,6 @@ export const matchesSkillQuery = (skill: SkillView, query: string): boolean => {
   const haystack = [skill.id, skill.name, skill.description, ...skill.warnings].join(' ').toLowerCase();
   return haystack.includes(trimmed);
 };
-
-/** Plans a reversible toggle of simple enabled/disabled skills. Mixed and conflicting entries are skipped. */
-export const planInvertSkills = (skills: readonly SkillView[]): SkillTogglePlan => ({
-  enable: skills.filter((skill) => skill.state === 'disabled').map((skill) => skill.key ?? skill.id),
-  disable: skills.filter((skill) => skill.state === 'enabled').map((skill) => skill.key ?? skill.id),
-});
 
 export const filterAndSortSkills = (
   skills: readonly SkillView[],

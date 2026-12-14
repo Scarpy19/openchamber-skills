@@ -1531,9 +1531,9 @@ var setSkillEnabled = async (value, id, enabled) => {
   if (moves.length > 0) await applyMoves(moves);
   return scanSkills(config);
 };
-var batchSetEnabled = async (value, enable, disable) => {
+var batchSetEnabled = async (value, enable, disable, scanned) => {
   const config = scanConfig(value);
-  const before = await scanSkills(config);
+  const before = scanned ?? await scanSkills(config);
   assertRootReadable(before);
   const enableIds = Array.from(new Set(enable));
   const disableIds = Array.from(new Set(disable));
@@ -1571,9 +1571,9 @@ var batchSetEnabled = async (value, enable, disable) => {
   const after = await scanSkills(config);
   return { ...after, changed: Array.from(new Set(moves.map((move) => move.id))) };
 };
-var bulkSetEnabled = async (value, enabled, sourceId) => {
+var bulkSetEnabled = async (value, enabled, sourceId, scanned) => {
   const config = scanConfig(value);
-  const before = await scanSkills(config);
+  const before = scanned ?? await scanSkills(config);
   assertRootReadable(before);
   const blocking = before.conflicts.filter((conflict) => conflict.kind === "both");
   if (blocking.length > 0) {
@@ -1655,9 +1655,7 @@ var BulkUndo = class {
   }
   async capture(scan) {
     const files = scan.skills.flatMap((skill) => [...skill.activePaths, ...skill.disabledPaths]);
-    const result = /* @__PURE__ */ new Map();
-    for (const file of files) result.set(file, await fingerprint(file));
-    return result;
+    return new Map(await Promise.all(files.map(async (file) => [file, await fingerprint(file)])));
   }
   async remember(before, after, captured) {
     this.clear();
@@ -1773,12 +1771,12 @@ var SkillProfiles = class {
     store[scan.projectDirectory] = profile;
     await this.save();
   }
-  /** Brings the files back to the remembered state; returns the fresh scan when anything moved. */
-  async apply(config) {
+  /** Brings the files back to the remembered state; returns the fresh scan when anything moved. `scanned` must be current. */
+  async apply(config, scanned) {
     if (!config.projectDirectory) return null;
     const profile = (await this.load())[config.projectDirectory];
     if (!profile || Object.keys(profile).length === 0) return null;
-    const scan = await scanSkills(config);
+    const scan = scanned ?? await scanSkills(config);
     if (scan.roots.some((root) => root.error)) return null;
     const enable = [];
     const disable = [];
@@ -1789,7 +1787,7 @@ var SkillProfiles = class {
       else if (!wanted && skill.activePaths.length > 0) disable.push(skill.key);
     }
     if (enable.length + disable.length === 0) return null;
-    return batchSetEnabled(config, enable.slice(0, 100), disable.slice(0, 100));
+    return batchSetEnabled(config, enable.slice(0, 100), disable.slice(0, 100), scan);
   }
 };
 
@@ -2024,9 +2022,9 @@ var remember = async (result, keys) => {
   }
   return result;
 };
-var reapply = async (config) => {
+var reapply = async (config, scanned) => {
   try {
-    return await profiles.apply(config);
+    return await profiles.apply(config, scanned);
   } catch (error) {
     console.error("skills service: could not reapply profile:", error instanceof Error ? error.message : error);
     return null;
@@ -2133,7 +2131,10 @@ var handle = async (req, res) => {
   }
   if (url.pathname === "/skills" && req.method === "GET") {
     const config = scanFor(url.searchParams.get("directory"));
-    json(res, 200, await exclusive(async () => await reapply(config) ?? scanSkills(config)));
+    json(res, 200, await exclusive(async () => {
+      const scan = await scanSkills(config);
+      return await reapply(config, scan) ?? scan;
+    }));
     return;
   }
   if (url.pathname === SESSION_EVENTS_PATH && req.method === "POST") {
@@ -2176,7 +2177,7 @@ var handle = async (req, res) => {
       const affected = before.skills.filter((skill) => !sourceId || skill.sourceId === sourceId);
       verifyPreview(body.expectedPaths, affected.flatMap((skill) => enabled ? skill.disabledPaths : skill.activePaths));
       const captured = await undo.capture(before);
-      const result = await remember(await bulkSetEnabled(config, enabled, sourceId), affected.map((skill) => skill.key));
+      const result = await remember(await bulkSetEnabled(config, enabled, sourceId, before), affected.map((skill) => skill.key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));
     return;
@@ -2194,7 +2195,7 @@ var handle = async (req, res) => {
         ...disable.flatMap((id) => findSkill(before.skills, id).activePaths)
       ]);
       const captured = await undo.capture(before);
-      const result = await batchSetEnabled(config, enable, disable);
+      const result = await batchSetEnabled(config, enable, disable, before);
       await remember(result, [...enable, ...disable].map((id) => findSkill(before.skills, id).key));
       return { ...result, undoAvailable: await undo.remember(before, result, captured) };
     }));

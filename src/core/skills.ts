@@ -713,9 +713,10 @@ export const batchSetEnabled = async (
   value: string | ScanConfig,
   enable: string[],
   disable: string[],
+  scanned?: SkillsResponse,
 ): Promise<BatchResponse> => {
   const config = scanConfig(value);
-  const before = await scanSkills(config);
+  const before = scanned ?? await scanSkills(config);
   assertRootReadable(before);
   const enableIds = Array.from(new Set(enable));
   const disableIds = Array.from(new Set(disable));
@@ -758,9 +759,10 @@ export const bulkSetEnabled = async (
   value: string | ScanConfig,
   enabled: boolean,
   sourceId?: string | null,
+  scanned?: SkillsResponse,
 ): Promise<BulkResponse> => {
   const config = scanConfig(value);
-  const before = await scanSkills(config);
+  const before = scanned ?? await scanSkills(config);
   assertRootReadable(before);
   const blocking = before.conflicts.filter((conflict) => conflict.kind === 'both');
   if (blocking.length > 0) {

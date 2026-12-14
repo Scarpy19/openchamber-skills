@@ -26,9 +26,7 @@ export class BulkUndo {
 
   async capture(scan: SkillsResponse): Promise<Map<string, Fingerprint>> {
     const files = scan.skills.flatMap((skill) => [...skill.activePaths, ...skill.disabledPaths]);
-    const result = new Map<string, Fingerprint>();
-    for (const file of files) result.set(file, await fingerprint(file));
-    return result;
+    return new Map(await Promise.all(files.map(async (file) => [file, await fingerprint(file)] as const)));
   }
 
   async remember(before: SkillsResponse, after: SkillsResponse, captured: Map<string, Fingerprint>): Promise<boolean> {
