@@ -16,6 +16,12 @@ import type {
 } from '../shared/types.ts';
 import {
   filterAndSortSkills,
+  isClaudeSynced,
+  isSkillFamily,
+  SKILL_FAMILIES,
+  SKILL_FAMILY_LABELS,
+  skillFamily,
+  type SkillFamily,
   type SkillSortMode,
   type SkillSourceFilter,
   type SkillStateFilter,
@@ -272,7 +278,10 @@ const filterSlot = el('div', 'sk-filter-slot');
 const sourceSlot = el('div', 'sk-source-slot');
 const sortSlot = el('div', 'sk-sort-slot');
 toolbarSelects.append(filterSlot, sourceSlot, sortSlot);
-toolbar.append(searchSlot, toolbarSelects);
+const familyChips = el('div', 'sk-family-chips');
+familyChips.setAttribute('role', 'group');
+familyChips.setAttribute('aria-label', 'Show skills from');
+toolbar.append(searchSlot, toolbarSelects, familyChips);
 const listRoot = el('div', 'sk-list');
 listRoot.setAttribute('role', 'list');
 const footer = el('footer', 'sk-footer');
@@ -293,7 +302,9 @@ let queryRaw = '';
 let stateFilter: SkillStateFilter = 'all';
 let sourceFilter: SkillSourceFilter = 'all';
 let sortMode: SkillSortMode = 'default';
+const hiddenFamilies = new Set<SkillFamily>();
 let projectDirectory: string | null = null;
+let filtersKey: string | null = null;
 const expandedSkills = new Set<string>();
 let lastBadgeCount: number | null | undefined;
 let initialized = false;
@@ -339,6 +350,7 @@ const stateSelect = mountSelect(filterSlot, {
   onChange: (id) => {
     stateFilter = id === 'enabled' || id === 'disabled' || id === 'attention' ? id : 'all';
     stateSelect.update({ value: stateFilter });
+    saveFilters();
     render();
   },
 });
@@ -354,6 +366,7 @@ const sourceSelect = mountSelect(sourceSlot, {
   onChange: (id) => {
     sourceFilter = id === 'global' || id === 'project' ? id : 'all';
     sourceSelect.update({ value: sourceFilter });
+    saveFilters();
     render();
   },
 });
@@ -369,6 +382,7 @@ const sortSelect = mountSelect(sortSlot, {
   onChange: (id) => {
     sortMode = id === 'tokens' || id === 'name' || id === 'state' ? id : 'default';
     sortSelect.update({ value: sortMode });
+    saveFilters();
     render();
   },
 });
@@ -415,7 +429,79 @@ const rootBlocked = (): boolean => Boolean(data?.root.error || data?.roots.some(
 const visibleSkills = (): SkillView[] => {
   const snapshot = data;
   if (!snapshot) return [];
-  return filterAndSortSkills(snapshot.skills, { query: queryRaw, stateFilter, sourceFilter, sortMode });
+  return filterAndSortSkills(snapshot.skills, { query: queryRaw, stateFilter, sourceFilter, sortMode, hiddenFamilies });
+};
+
+/** FNV-1a; storage keys are capped at 128 chars, project paths are not. */
+const hashText = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+};
+
+const filtersKeyFor = (directory: string | null): string => `filters:${directory ? hashText(directory) : 'none'}`;
+
+const saveFilters = (): void => {
+  if (!filtersKey) return;
+  const value = { stateFilter, sourceFilter, sortMode, hiddenFamilies: [...hiddenFamilies] };
+  void host.storage.set(filtersKey, value).catch(() => undefined);
+};
+
+const syncFilterControls = (): void => {
+  stateSelect.update({ value: stateFilter });
+  sourceSelect.update({ value: sourceFilter });
+  sortSelect.update({ value: sortMode });
+};
+
+const loadFilters = async (directory: string | null): Promise<void> => {
+  const key = filtersKeyFor(directory);
+  filtersKey = key;
+  let raw: unknown;
+  try {
+    raw = await host.storage.get(key);
+  } catch {
+    return;
+  }
+  if (filtersKey !== key) return;
+  const saved = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  stateFilter = saved.stateFilter === 'enabled' || saved.stateFilter === 'disabled' || saved.stateFilter === 'attention' ? saved.stateFilter : 'all';
+  sourceFilter = saved.sourceFilter === 'global' || saved.sourceFilter === 'project' ? saved.sourceFilter : 'all';
+  sortMode = saved.sortMode === 'tokens' || saved.sortMode === 'name' || saved.sortMode === 'state' ? saved.sortMode : 'default';
+  hiddenFamilies.clear();
+  if (Array.isArray(saved.hiddenFamilies)) for (const family of saved.hiddenFamilies) if (isSkillFamily(family)) hiddenFamilies.add(family);
+  syncFilterControls();
+  render();
+};
+
+const renderFamilyChips = (): void => {
+  familyChips.replaceChildren();
+  const skills = data?.skills ?? [];
+  const counts = new Map<SkillFamily, number>();
+  for (const skill of skills) {
+    const family = skillFamily(skill);
+    counts.set(family, (counts.get(family) ?? 0) + 1);
+  }
+  const present = SKILL_FAMILIES.filter((family) => counts.has(family) || hiddenFamilies.has(family));
+  familyChips.hidden = present.length < 2;
+  for (const family of present) {
+    const shown = !hiddenFamilies.has(family);
+    const chip = el('button', 'sk-chip');
+    chip.type = 'button';
+    chip.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    chip.title = shown ? `Hide ${SKILL_FAMILY_LABELS[family]} skills` : `Show ${SKILL_FAMILY_LABELS[family]} skills`;
+    chip.append(el('span', '', SKILL_FAMILY_LABELS[family]), el('span', 'sk-chip-count', String(counts.get(family) ?? 0)));
+    chip.addEventListener('click', () => {
+      if (shown) hiddenFamilies.add(family);
+      else hiddenFamilies.delete(family);
+      saveFilters();
+      render();
+      familyChips.querySelectorAll<HTMLButtonElement>('.sk-chip')[present.indexOf(family)]?.focus();
+    });
+    familyChips.append(chip);
+  }
 };
 
 const badge = (text: string, tone: Tone | 'neutral' = 'neutral'): HTMLSpanElement => {
@@ -773,7 +859,7 @@ const renderSkill = (skill: SkillView): HTMLElement => {
     badge(skill.scope === 'project' ? 'Project' : 'Global', skill.scope === 'project' ? 'info' : 'neutral'),
   );
   if (skill.state === 'enabled' && !skill.advertised) head.append(badge('Not advertised', 'warning'));
-  if ([...skill.activePaths, ...skill.disabledPaths].some((file) => /[\\/]\.claude[\\/]skills[\\/]synced[\\/]/.test(file))) {
+  if (isClaudeSynced(skill)) {
     const synced = badge('Claude sync', 'warning');
     synced.title = 'Claude restores this skill when it syncs your account. Skills Manager reapplies your choice when the panel opens or a session starts or ends a turn.';
     head.append(synced);
@@ -836,11 +922,13 @@ const resetFilters = (): void => {
   stateFilter = 'all';
   sourceFilter = 'all';
   sortMode = 'default';
+  hiddenFamilies.clear();
   searchField.update({ value: '', placeholder: "Search skills… (press /)" });
   syncSearchAria();
   stateSelect.update({ value: 'all', options: stateFilterOptions() });
   sourceSelect.update({ value: 'all', options: sourceFilterOptions() });
   sortSelect.update({ value: 'default', options: sortModeOptions() });
+  saveFilters();
   render();
 };
 
@@ -850,7 +938,7 @@ const renderList = (): void => {
   if (!snapshot) return;
   const skills = visibleSkills();
   if (skills.length === 0) {
-    const hasFilter = queryRaw.trim().length > 0 || stateFilter !== 'all' || sourceFilter !== 'all';
+    const hasFilter = queryRaw.trim().length > 0 || stateFilter !== 'all' || sourceFilter !== 'all' || hiddenFamilies.size > 0;
     const empty = el('div', 'sk-empty');
     empty.append(
       el(
@@ -901,6 +989,7 @@ const render = (): void => {
   renderNotice();
   renderConflicts();
   renderSources();
+  renderFamilyChips();
   renderList();
   refresh.update({ label: loading ? "Reading…" : "Rescan", loading, disabled: loading || Boolean(busy) });
   const blocked = rootBlocked();
@@ -1091,14 +1180,16 @@ const updateDirectory = (directory: string | null): void => {
       data = null;
       pendingBulk = null;
       pendingSourceDisable = null;
+      void loadFilters(nextDirectory);
       void loadSkills(true);
-      } else {
+    } else {
       render();
     }
     return;
   }
   initialized = true;
   projectDirectory = nextDirectory;
+  void loadFilters(nextDirectory);
   void loadSkills(true);
 };
 

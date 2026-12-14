@@ -25,7 +25,7 @@ If the original extension is installed, remove it first (both use the `skills-ma
 ## Features
 
 - Global and project skills, each with its scope, source and path.
-- Search (`/` to focus), filter by state or source, sort by tokens, name or attention.
+- Search (`/` to focus), filter by state or scope, hide whole sources (OpenCode, Claude, Claude sync, Agents, configured) with chips, sort by tokens, name or attention. Filters are remembered per project.
 - Enable or disable all, or disable a whole source, with a file preview and undo of the last bulk action.
 - Conflict and diagnostics check with suggested fixes.
 - Estimated skills visible to the model and token cost per request.

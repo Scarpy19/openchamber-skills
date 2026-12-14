@@ -7,6 +7,7 @@ import {
   matchesSkillQuery,
   matchesSkillStateFilter,
   planInvertSkills,
+  skillFamily,
 } from '../src/shared/filter.ts';
 
 const makeSkill = (overrides: Partial<SkillView> & Pick<SkillView, 'id' | 'name'>): SkillView => ({
@@ -123,4 +124,26 @@ test('state sort puts conflicts first and disabled skills last', () => {
   ];
   const sorted = filterAndSortSkills(skills, { query: '', stateFilter: 'all', sortMode: 'state' });
   assert.deepEqual(sorted.map((skill) => skill.id), ['bad', 'mixed', 'ok', 'off']);
+});
+
+test('skill family groups sources regardless of scope and hides Claude sync separately', () => {
+  const skills = [
+    makeSkill({ id: 'oc', name: 'OC', sourceId: 'opencode-global' }),
+    makeSkill({ id: 'ocp', name: 'OCP', scope: 'project', sourceId: 'opencode-project-abc123' }),
+    makeSkill({ id: 'cl', name: 'CL', sourceId: 'claude-global', activePaths: ['/h/.claude/skills/cl/SKILL.md'] }),
+    makeSkill({ id: 'sy', name: 'SY', sourceId: 'claude-global', activePaths: ['/h/.claude/skills/synced/sy/SKILL.md'] }),
+    makeSkill({ id: 'ag', name: 'AG', sourceId: 'agents-project', scope: 'project' }),
+    makeSkill({ id: 'cf', name: 'CF', sourceId: 'configured-0123456789abcdef' }),
+  ];
+  assert.deepEqual(skills.map(skillFamily), ['opencode', 'opencode', 'claude', 'claude-sync', 'agents', 'config']);
+  const options = { query: '', stateFilter: 'all' as const, sortMode: 'default' as const };
+  assert.deepEqual(
+    filterAndSortSkills(skills, { ...options, hiddenFamilies: new Set(['claude', 'claude-sync'] as const) }).map((skill) => skill.id),
+    ['oc', 'ocp', 'ag', 'cf'],
+  );
+  assert.deepEqual(
+    filterAndSortSkills(skills, { ...options, sourceFilter: 'project', hiddenFamilies: new Set(['agents'] as const) }).map((skill) => skill.id),
+    ['ocp'],
+  );
+  assert.equal(filterAndSortSkills(skills, { ...options, hiddenFamilies: new Set() }).length, skills.length);
 });

@@ -324,6 +324,43 @@
   grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 6px;
 }
+.sk-family-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sk-family-chips[hidden] {
+  display: none;
+}
+.sk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--sk-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sk-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  text-decoration: line-through;
+}
+.sk-chip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--sk-primary) 35%, var(--sk-border));
+  background: color-mix(in srgb, var(--sk-primary) 10%, transparent);
+  color: inherit;
+  text-decoration: none;
+}
+.sk-chip:focus-visible {
+  outline: 2px solid var(--sk-primary);
+  outline-offset: 1px;
+}
+.sk-chip-count {
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
 .sk-filter-slot,
 .sk-source-slot,
 .sk-sort-slot {

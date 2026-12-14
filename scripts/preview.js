@@ -119,19 +119,22 @@ const buildData = () => {
     });
   }
 
+  const claudeRoot = '/Users/demo/.claude/skills';
   for (const item of [
-    { id: 'local-notes', name: 'Local Notes', description: 'Project-only note workflow.' },
-    { id: 'project-review', name: 'Project Review', description: 'Review this project against its checklist.' },
+    { id: 'local-notes', name: 'Local Notes', description: 'Project-only note workflow.', scope: 'project', sourceId: 'opencode-project', root: projectRoot },
+    { id: 'project-review', name: 'Project Review', description: 'Review this project against its checklist.', scope: 'project', sourceId: 'opencode-project', root: projectRoot },
+    { id: 'pdf', name: 'PDF', description: 'Read and fill PDF forms.', scope: 'global', sourceId: 'claude-global', root: claudeRoot },
+    { id: 'xlsx', name: 'Spreadsheets', description: 'Edit spreadsheets (synced from a Claude account).', scope: 'global', sourceId: 'claude-global', root: `${claudeRoot}/synced` },
   ]) {
-    const active = Boolean(states[item.id]);
-    const activePath = active ? `${projectRoot}/${item.id}/SKILL.md` : null;
-    const disabledPath = active ? null : `${projectRoot}/${item.id}/SKILL.md.disabled`;
+    const active = states[item.id] !== false;
+    const activePath = active ? `${item.root}/${item.id}/SKILL.md` : null;
+    const disabledPath = active ? null : `${item.root}/${item.id}/SKILL.md.disabled`;
     skills.push({
-      key: `opencode-project:${item.id}`,
+      key: `${item.sourceId}:${item.id}`,
       id: item.id,
-      scope: 'project',
-      sourceId: 'opencode-project',
-      rootPath: projectRoot,
+      scope: item.scope,
+      sourceId: item.sourceId,
+      rootPath: item.root,
       name: item.name,
       description: item.description,
       state: active ? 'enabled' : 'disabled',

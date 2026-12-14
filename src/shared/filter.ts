@@ -3,6 +3,34 @@ import type { SkillView } from './types.ts';
 export type SkillStateFilter = 'all' | 'enabled' | 'disabled' | 'attention';
 export type SkillSourceFilter = 'all' | 'global' | 'project';
 export type SkillSortMode = 'default' | 'tokens' | 'name' | 'state';
+export type SkillFamily = 'opencode' | 'claude' | 'claude-sync' | 'agents' | 'config';
+
+export const SKILL_FAMILIES: readonly SkillFamily[] = ['opencode', 'claude', 'claude-sync', 'agents', 'config'];
+
+export const SKILL_FAMILY_LABELS: Record<SkillFamily, string> = {
+  opencode: 'OpenCode',
+  claude: 'Claude',
+  'claude-sync': 'Claude sync',
+  agents: 'Agents',
+  config: 'Configured',
+};
+
+export const isSkillFamily = (value: unknown): value is SkillFamily =>
+  typeof value === 'string' && (SKILL_FAMILIES as readonly string[]).includes(value);
+
+const SYNCED_PATH = /[\\/]\.claude[\\/]skills[\\/]synced[\\/]/;
+
+export const isClaudeSynced = (skill: SkillView): boolean =>
+  [...skill.activePaths, ...skill.disabledPaths].some((file) => SYNCED_PATH.test(file));
+
+/** Groups a skill by where it comes from, ignoring global/project scope. */
+export const skillFamily = (skill: SkillView): SkillFamily => {
+  if (isClaudeSynced(skill)) return 'claude-sync';
+  if (skill.sourceId.startsWith('opencode-')) return 'opencode';
+  if (skill.sourceId.startsWith('claude-')) return 'claude';
+  if (skill.sourceId.startsWith('agents-')) return 'agents';
+  return 'config';
+};
 
 export type SkillTogglePlan = {
   enable: string[];
@@ -66,12 +94,15 @@ export const filterAndSortSkills = (
     stateFilter: SkillStateFilter;
     sourceFilter?: SkillSourceFilter;
     sortMode: SkillSortMode;
+    hiddenFamilies?: ReadonlySet<SkillFamily>;
   },
 ): SkillView[] => {
   const sourceFilter = options.sourceFilter ?? 'all';
+  const hidden = options.hiddenFamilies;
   const filtered = skills.filter(
     (skill) =>
       (sourceFilter === 'all' || skill.scope === sourceFilter) &&
+      !(hidden && hidden.size > 0 && hidden.has(skillFamily(skill))) &&
       matchesSkillStateFilter(skill, options.stateFilter) &&
       matchesSkillQuery(skill, options.query),
   );
