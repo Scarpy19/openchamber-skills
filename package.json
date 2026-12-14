@@ -1,13 +1,13 @@
 {
   "name": "openchamber-skills",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Skills Manager for OpenChamber: toggle OpenCode skills and resolve entry conflicts.",
   "openchamber": {
     "apiVersion": 1,
     "engines": {
-      "openchamber": ">=2.7.0"
+      "openchamber": ">=2.7.2"
     },
     "contributes": {
       "panel": {
@@ -16,6 +16,28 @@
         "icon": "list-check-2",
         "entry": "panel/index.html"
       },
+      "background": {
+        "entry": "agent/index.html"
+      },
+      "commands": [
+        {
+          "name": "skill-plan",
+          "description": "Attach the skill catalog so the agent can propose a SkillPlan"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "SkillPlan",
+          "description": "After /skill-plan: propose skill changes. enable/disable: \"key (reason); key (reason)\". why: one line.",
+          "args": [
+            "enable",
+            "disable",
+            "why"
+          ],
+          "entry": "agent/index.html",
+          "height": 160
+        }
+      ],
       "service": {
         "entry": "service/main.js",
         "runtime": "host",
@@ -49,6 +71,7 @@
   },
   "files": [
     "panel/",
+    "agent/",
     "service/",
     "README.md"
   ],

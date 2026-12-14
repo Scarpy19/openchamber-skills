@@ -48,6 +48,16 @@ const audit = document.querySelector('#audit');
 const buttons = {
   clean: document.querySelector('#clean'),
   conflict: document.querySelector('#conflict'),
+  block: document.querySelector('#block'),
+};
+const blockCall = {
+  name: 'SkillPlan',
+  args: {
+    enable: 'view-refactor (SwiftUI views are split in this task)',
+    disable: 'cloudflare (no Workers here); wrangler - no deploys; claude-global:pdf; ghost-skill',
+    why: 'macOS UI refactor: drop web deploy skills, keep SwiftUI ones.',
+  },
+  answered: null,
 };
 
 const tokens = (isDark) => ({
@@ -224,7 +234,8 @@ const ready = () => {
       locale: 'en',
       directory: projectDirectory,
       session: null,
-      surface: 'panel',
+      surface: mode === 'block' ? 'block' : 'panel',
+      ...(mode === 'block' ? { block: blockCall } : {}),
       connection: { connected: true, account: 'fixture' },
       settings: {},
       item: null,
@@ -322,10 +333,13 @@ const paint = () => {
   document.documentElement.style.setProperty('--width', `${width}px`);
   buttons.clean.setAttribute('aria-pressed', mode === 'clean' ? 'true' : 'false');
   buttons.conflict.setAttribute('aria-pressed', mode === 'conflict' ? 'true' : 'false');
+  buttons.block.setAttribute('aria-pressed', mode === 'block' ? 'true' : 'false');
   audit.textContent = `mode=${mode} · ${Object.values(states).filter(Boolean).length} enabled`;
 };
 const show = () => {
-  frame.src = `/panel/index.html?state=${encodeURIComponent(mode)}&t=${Date.now()}`;
+  frame.src = mode === 'block'
+    ? `/agent/index.html?t=${Date.now()}`
+    : `/panel/index.html?state=${encodeURIComponent(mode)}&t=${Date.now()}`;
   paint();
 };
 
@@ -346,6 +360,12 @@ buttons.clean.onclick = () => {
 };
 buttons.conflict.onclick = () => {
   mode = 'conflict';
+  resolved = false;
+  states = initialStates();
+  show();
+};
+buttons.block.onclick = () => {
+  mode = 'block';
   resolved = false;
   states = initialStates();
   show();

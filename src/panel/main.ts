@@ -1,19 +1,12 @@
-import { connectHost, HostRequestError } from '@openchamber/sdk';
+import { connectHost } from '@openchamber/sdk';
 import {
   applyHostReady,
   mountButton,
   mountSearchField,
   mountSelect,
 } from '@openchamber/sdk/ui';
-import type {
-  ConflictKind,
-  ConflictView,
-  RootView,
-  SkillState,
-  SkillView,
-  SkillsResponse,
-  Summary,
-} from '../shared/types.ts';
+import type { ConflictKind, ConflictView, SkillView, SkillsResponse } from '../shared/types.ts';
+import { changedKeys, describeError, loadPins, parseResponse, projectKey, request, savePins } from '../shared/api.ts';
 import {
   filterAndSortSkills,
   isClaudeSynced,
@@ -49,190 +42,17 @@ type Tone = 'info' | 'success' | 'warning' | 'error';
 type NoticeAction = { label: string; onClick: () => void; primary?: boolean };
 type Notice = { text: string; tone: Tone; actions?: NoticeAction[] };
 
-class ServiceError extends Error {
-  readonly code: string | null;
-  readonly conflicts: ConflictView[];
-
-  constructor(message: string, code: string | null, conflicts: ConflictView[]) {
-    super(message);
-    this.name = 'ServiceError';
-    this.code = code;
-    this.conflicts = conflicts;
-  }
-}
-
-const isSkillState = (value: unknown): value is SkillState =>
-  value === 'enabled' || value === 'disabled' || value === 'mixed' || value === 'conflict';
-const isConflictKind = (value: unknown): value is ConflictKind =>
-  value === 'both' ||
-  value === 'duplicate' ||
-  value === 'invalid' ||
-  value === 'empty' ||
-  value === 'read-error' ||
-  value === 'manual' ||
-  value === 'no-description';
-
-const asString = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback);
-const asNullableString = (value: unknown): string | null =>
-  typeof value === 'string' && value.length > 0 ? value : null;
-const asBool = (value: unknown): boolean => value === true;
-const asNumber = (value: unknown): number =>
-  typeof value === 'number' && Number.isFinite(value) ? value : 0;
-const stringArray = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-
-const parseConflict = (value: unknown): ConflictView | null => {
-  if (!value || typeof value !== 'object') return null;
-  const record = value as Record<string, unknown>;
-  if (!isConflictKind(record.kind) || typeof record.skillId !== 'string') return null;
-  return {
-    kind: record.kind,
-    skillId: record.skillId,
-    message: asString(record.message, "Conflict"),
-    suggestion: asNullableString(record.suggestion),
-    activePath: asNullableString(record.activePath),
-    disabledPath: asNullableString(record.disabledPath),
-    blocking: asBool(record.blocking),
-  };
-};
-
-const parseSkill = (value: unknown): SkillView | null => {
-  if (!value || typeof value !== 'object') return null;
-  const record = value as Record<string, unknown>;
-  if (typeof record.id !== 'string' || !record.id || !isSkillState(record.state)) return null;
-  return {
-    key: asString(record.key, record.id),
-    id: record.id,
-    scope: record.scope === 'project' ? 'project' : 'global',
-    sourceId: asString(record.sourceId, 'opencode-global'),
-    rootPath: asString(record.rootPath),
-    name: asString(record.name, record.id),
-    description: asString(record.description),
-    state: record.state,
-    advertised: asBool(record.advertised),
-    autoInvokeOff: asBool(record.autoInvokeOff),
-    activePaths: stringArray(record.activePaths),
-    disabledPaths: stringArray(record.disabledPaths),
-    conflicts: Array.isArray(record.conflicts)
-      ? record.conflicts.map(parseConflict).filter((item): item is ConflictView => item !== null)
-      : [],
-    warnings: Array.isArray(record.warnings)
-      ? record.warnings.filter((item): item is string => typeof item === 'string')
-      : [],
-    estimatedTokens: asNumber(record.estimatedTokens),
-    ...(record.duplicateResolution && typeof record.duplicateResolution === 'object'
-      ? { duplicateResolution: (() => {
-          const resolution = record.duplicateResolution as Record<string, unknown>;
-          const status = resolution.status === 'highest-scanned' || resolution.status === 'shadowed'
-            ? resolution.status : 'unknown';
-          return { status, winningPath: asNullableString(resolution.winningPath) };
-        })() }
-      : {}),
-  };
-};
-
-const parseRoot = (value: unknown): RootView => {
-  if (!value || typeof value !== 'object') {
-    throw new ServiceError("The service returned invalid skill directory information.", 'parse', []);
-  }
-  const record = value as Record<string, unknown>;
-  return {
-    sourceId: asString(record.sourceId, 'opencode-global'),
-    scope: record.scope === 'project' ? 'project' : 'global',
-    label: asString(record.label, 'Skill directory'),
-    path: asString(record.path),
-    exists: asBool(record.exists),
-    error: typeof record.error === 'string' ? record.error : null,
-  };
-};
-
-const parseResponse = (value: unknown): SkillsResponse => {
-  if (!value || typeof value !== 'object') throw new ServiceError("The service returned data in an unexpected format.", 'parse', []);
-  const record = value as Record<string, unknown>;
-  if (!Array.isArray(record.skills)) throw new ServiceError("The service returned data in an unexpected format.", 'parse', []);
-  const skills = record.skills.map(parseSkill).filter((item): item is SkillView => item !== null);
-  const conflicts = Array.isArray(record.conflicts)
-    ? record.conflicts.map(parseConflict).filter((item): item is ConflictView => item !== null)
-    : skills.flatMap((skill) => skill.conflicts);
-  const blockingConflicts = conflicts.filter((conflict) => conflict.blocking).length;
-  const summary: Summary = {
-    total: skills.length,
-    advertised: skills.filter((skill) => skill.advertised).length,
-    disabled: skills.filter((skill) => skill.state === 'disabled').length,
-    blockingConflicts,
-    warnings: conflicts.length - blockingConflicts,
-    estimatedTokens: skills.reduce((sum, skill) => sum + skill.estimatedTokens, 0),
-  };
-  const roots = Array.isArray(record.roots)
-    ? record.roots.map(parseRoot)
-    : record.root
-      ? [parseRoot(record.root)]
-      : [];
-  return {
-    skills,
-    conflicts,
-    summary,
-    root: roots[0] ?? {
-      sourceId: 'opencode-global',
-      scope: 'global',
-      label: 'Skill directory',
-      path: '',
-      exists: false,
-      error: null,
-    },
-    roots,
-    projectDirectory: typeof record.projectDirectory === 'string' ? record.projectDirectory : null,
-    scannedAt: asNumber(record.scannedAt),
-  };
-};
-
-const request = async (method: 'GET' | 'POST', path: string, body?: unknown, query?: Record<string, string>): Promise<unknown> => {
-  const response = await host.serviceRequest({
-    method,
-    path,
-    ...(query ? { query } : {}),
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(response.body) as unknown;
-  } catch {
-    throw new ServiceError("The service returned unrecognized data. Try again.", 'parse', []);
-  }
-  if (response.status >= 400) {
-    const record = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
-    const message = typeof record.error === 'string' ? record.error : `Request failed (${response.status})`;
-    const code = typeof record.code === 'string' ? record.code : null;
-    const conflicts = Array.isArray(record.conflicts)
-      ? record.conflicts.map(parseConflict).filter((item): item is ConflictView => item !== null)
-      : [];
-    throw new ServiceError(message, code, conflicts);
-  }
-  return parsed;
-};
-
 /** Every skill route needs the active project path; the service process cannot infer it. */
 const skillsRequest = async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> => {
   const directory = projectDirectory;
   const payload = body === undefined || method === 'GET'
     ? undefined
     : { ...(body as Record<string, unknown>), directory: directory ?? undefined };
-  const result = await request(method, path, payload, method === 'GET' && directory ? { directory } : undefined);
+  const result = await request(host, method, path, payload, method === 'GET' && directory ? { directory } : undefined);
   if (directory !== projectDirectory) throw new Error('The project changed; rescan before making changes.');
   return result;
 };
 
-const describeError = (error: unknown): string => {
-  if (error instanceof HostRequestError) {
-    if (error.code === 'NO_SERVICE') return "Allow \"Skills\" to run its local service in Settings → Extensions.";
-    if (error.code === 'SERVICE_FAILED') return "The local service is not ready. Reload the extension and try again.";
-    if (error.code === 'DISABLED') return "The Skills extension is disabled. Enable it in extension settings.";
-    if (error.code === 'HOST_TIMEOUT') return "The local service timed out. Try again.";
-    return "Cannot connect to the local service. Check extension permissions.";
-  }
-  if (error instanceof ServiceError) return error.message;
-  return error instanceof Error ? error.message : "The operation failed. Try again.";
-};
 
 const app = el('main', 'ext ext-container sk');
 app.setAttribute('aria-label', "Skills Manager");
@@ -303,6 +123,7 @@ let sourceFilter: SkillSourceFilter = 'all';
 let sortMode: SkillSortMode = 'default';
 const hiddenFamilies = new Set<SkillFamily>();
 const collapsedFamilies = new Set<SkillFamily>();
+let pins = new Set<string>();
 let projectDirectory: string | null = null;
 let filtersKey: string | null = null;
 const expandedSkills = new Set<string>();
@@ -334,11 +155,6 @@ const labelSelect = (slot: HTMLElement, label: string): void => {
   const trigger = slot.querySelector<HTMLButtonElement>('.oc-sdk-trigger');
   trigger?.setAttribute('aria-label', label);
   trigger?.removeAttribute('aria-labelledby');
-};
-
-const changedKeys = (raw: unknown): string[] | null => {
-  const changed = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).changed : undefined;
-  return Array.isArray(changed) ? changed.filter((item): item is string => typeof item === 'string') : null;
 };
 
 const searchField = mountSearchField(searchSlot, {
@@ -432,17 +248,7 @@ const visibleSkills = (): SkillView[] => {
   return filterAndSortSkills(snapshot.skills, { query: queryRaw, stateFilter, sourceFilter, sortMode, hiddenFamilies });
 };
 
-/** FNV-1a; storage keys are capped at 128 chars, project paths are not. */
-const hashText = (text: string): string => {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-};
-
-const filtersKeyFor = (directory: string | null): string => `filters:${directory ? hashText(directory) : 'none'}`;
+const filtersKeyFor = (directory: string | null): string => projectKey('filters', directory);
 
 const saveFilters = (): void => {
   if (!filtersKey) return;
@@ -459,6 +265,9 @@ const syncFilterControls = (): void => {
 const loadFilters = async (directory: string | null): Promise<void> => {
   const key = filtersKeyFor(directory);
   filtersKey = key;
+  const loadedPins = await loadPins(host, directory);
+  if (filtersKey !== key) return;
+  pins = loadedPins;
   let raw: unknown;
   try {
     raw = await host.storage.get(key);
@@ -877,6 +686,18 @@ const renderSkill = (skill: SkillView): HTMLElement => {
     source.title = skill.rootPath;
     meta.append(source);
   }
+  const pinned = pins.has(skill.key);
+  const pin = el('button', 'sk-pin', pinned ? 'Pinned' : 'Pin');
+  pin.type = 'button';
+  pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+  pin.title = pinned ? 'Agents\' skill plans will not disable this skill. Click to unpin.' : 'Keep this skill enabled when an agent proposes a skill plan.';
+  pin.addEventListener('click', () => {
+    if (pinned) pins.delete(skill.key);
+    else pins.add(skill.key);
+    void savePins(host, projectDirectory, pins).catch(() => undefined);
+    render();
+  });
+  meta.append(pin);
   if (skill.estimatedTokens > 0) {
     meta.append(
       el('span', 'sk-token', `~${skill.estimatedTokens.toLocaleString('en')} tok`),

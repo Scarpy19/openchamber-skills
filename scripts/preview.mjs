@@ -8,6 +8,8 @@ const routes = new Map([
   ['/preview.js', ['scripts/preview.js', 'text/javascript']],
   ['/panel/index.html', ['panel/index.html', 'text/html']],
   ['/panel/main.js', ['panel/main.js', 'text/javascript']],
+  ['/agent/index.html', ['agent/index.html', 'text/html']],
+  ['/agent/main.js', ['agent/main.js', 'text/javascript']],
 ]);
 
 const server = createServer(async (req, res) => {

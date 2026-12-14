@@ -954,6 +954,9 @@ var resolveSources = ({ home, projectDirectory }) => {
 };
 var scanConfig = (value) => typeof value === "string" ? { home: value } : value;
 
+// src/shared/plan.ts
+var estimateTokens = (name, id, description) => Math.max(1, Math.ceil((name.length + id.length + description.length) / 4) + 8);
+
 // src/core/skills.ts
 var MAX_DEPTH = 6;
 var MAX_SKILL_BYTES = 2e6;
@@ -1231,7 +1234,6 @@ var addConflict = (conflicts, seen, conflict) => {
   seen.add(key);
   conflicts.push(conflict);
 };
-var estimateTokens = (name, id, description) => Math.max(1, Math.ceil((name.length + id.length + description.length) / 4) + 8);
 var compareText = (left, right) => left < right ? -1 : left > right ? 1 : 0;
 var buildResponse = (roots, entries, projectDirectory) => {
   const groups = /* @__PURE__ */ new Map();

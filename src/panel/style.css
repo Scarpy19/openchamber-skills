@@ -706,3 +706,26 @@
     transition: none;
   }
 }
+.sk-pin {
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sk-muted);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.sk-pin:hover {
+  border-color: var(--sk-border);
+}
+.sk-pin[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--sk-primary) 35%, var(--sk-border));
+  background: color-mix(in srgb, var(--sk-primary) 10%, transparent);
+  color: inherit;
+}
+.sk-pin:focus-visible {
+  outline: 2px solid var(--sk-primary);
+  outline-offset: 1px;
+}

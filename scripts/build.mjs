@@ -16,6 +16,8 @@ const panel = {
   minify: true,
 };
 
+const agent = { ...panel, entryPoints: ['src/agent/main.ts'], outfile: 'agent/main.js' };
+
 const service = {
   ...shared,
   entryPoints: ['src/service/main.ts'],
@@ -27,10 +29,10 @@ const service = {
 };
 
 if (process.argv.includes('--watch')) {
-  const contexts = await Promise.all([context(panel), context(service)]);
+  const contexts = await Promise.all([context(panel), context(agent), context(service)]);
   await Promise.all(contexts.map((item) => item.watch()));
   console.log('watching…');
 } else {
-  await Promise.all([build(panel), build(service)]);
-  console.log('built panel/main.js and service/main.js');
+  await Promise.all([build(panel), build(agent), build(service)]);
+  console.log('built panel/main.js, agent/main.js and service/main.js');
 }

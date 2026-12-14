@@ -16,7 +16,7 @@ In OpenChamber, open **Settings → Extensions → Add extension → URL** and p
 https://github.com/Scarpy19/openchamber-skills
 ```
 
-Requires OpenChamber **2.7.0+**. Approve the local service when asked: it renames skill files with your user's permissions and receives session start/turn events (without content). No model, account or network access is requested.
+Requires OpenChamber **2.7.2+**. Approve the local service when asked: it renames skill files with your user's permissions and receives session start/turn events (without content). No model, account or network access is requested.
 
 If the original extension is installed, remove it first (both use the `skills-manager` ID).
 
@@ -29,6 +29,12 @@ If the original extension is installed, remove it first (both use the `skills-ma
 - Enable or disable all, or disable a whole source, with a file preview and undo of the last bulk action.
 - Conflict and diagnostics check with suggested fixes.
 - Estimated skills visible to the model and token cost per request.
+
+## Let the chat agent choose skills
+
+Type `/skill-plan <what you are about to do>` in the chat. It attaches the full skill catalog (including disabled skills, with token estimates) and asks the agent to answer with a **SkillPlan** block. The block lists each proposed enable/disable with its reason and the token change; untick what you disagree with and press **Apply** (undoable). Pin a skill in the panel (**Pin** next to its source) so plans never disable it. Pins are per project.
+
+Changes are saved like any other per-project choice and take effect in the **next** session: a running session keeps the skills it loaded.
 
 ## Per-project memory
 

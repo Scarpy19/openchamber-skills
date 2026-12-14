@@ -15,6 +15,7 @@ import type {
   Summary,
 } from '../shared/types.ts';
 import { resolveSources, scanConfig, type ScanConfig, type SkillSource } from './sources.ts';
+import { estimateTokens } from '../shared/plan.ts';
 
 const MAX_DEPTH = 6;
 const MAX_SKILL_BYTES = 2_000_000;
@@ -357,9 +358,6 @@ const addConflict = (conflicts: ConflictView[], seen: Set<string>, conflict: Con
   seen.add(key);
   conflicts.push(conflict);
 };
-
-const estimateTokens = (name: string, id: string, description: string): number =>
-  Math.max(1, Math.ceil((name.length + id.length + description.length) / 4) + 8);
 
 const compareText = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 
